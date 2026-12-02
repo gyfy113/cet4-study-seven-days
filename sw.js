@@ -1,8 +1,8 @@
 'use strict';
 
 const PREFIX = 'cet4-study-';
-const CACHE = `${PREFIX}20261202-share-1`;
-const FILES = ['index.html', 'style.css', 'content.js', 'app.js', 'offline.html'];
+const CACHE = `${PREFIX}20261202-soft-2`;
+const FILES = ['index.html', 'style.css', 'content.js', 'app.js', 'offline.html', 'inter-latin.woff2'];
 const localFiles = new Set(FILES.map(path => new URL(path, self.location.href).href));
 const index = new URL('index.html', self.location.href).href;
 
@@ -17,11 +17,13 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  const asset = new URL(request.url);
+  if (request.method !== 'GET' || asset.origin !== self.location.origin) return;
+  asset.search = '';
   if (request.mode === 'navigate') {
-    const target = localFiles.has(request.url) ? request.url : index;
+    const target = localFiles.has(asset.href) ? asset.href : index;
     event.respondWith(fetch(request).catch(() => caches.open(CACHE).then(cache => cache.match(target))));
-  } else if (localFiles.has(request.url)) {
-    event.respondWith(caches.open(CACHE).then(cache => cache.match(request)).then(cached => cached || fetch(request)));
+  } else if (localFiles.has(asset.href)) {
+    event.respondWith(caches.open(CACHE).then(cache => cache.match(asset.href)).then(cached => cached || fetch(request)));
   }
 });
