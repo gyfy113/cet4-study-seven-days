@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#123b37">
+  <meta name="description" content="免登录的英语四级 7 天学习站。背词、复习、检测、看课和做题都在这里记录。">
+  <title>四级冲刺 · 7 天学习站</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="content.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a href="#today" class="brand" aria-label="四级冲刺首页">
+        <span aria-hidden="true" class="brand-mark">4</span>
+        <span><strong>四级冲刺</strong><small>7 天学习站</small></span>
+      </a>
+      <nav class="nav" aria-label="学习站导航">
+        <a href="#today" data-nav="today">今日计划</a>
+        <a href="#library" data-nav="library">卡片库</a>
+        <a href="#review" data-nav="review">复习检测</a>
+        <a href="#records" data-nav="records">学习记录</a>
+        <a href="#settings" data-nav="settings">设置</a>
+      </nav>
+      <div class="exam-note" id="exam-summary" hidden><span>考试日</span><strong></strong></div>
+    </aside>
+    <main id="app" class="main" tabindex="-1"></main>
+  </div>
+  <dialog id="study" class="study-dialog" aria-labelledby="study-title"></dialog>
+  <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+  <noscript>请启用 JavaScript 以学习卡片和记录进度。</noscript>
+</body>
+</html>
