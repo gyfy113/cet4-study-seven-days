@@ -190,6 +190,25 @@ p { line-height: 1.65; }
 .settings-stack .btn-group .form-label { width: 100%; }
 .loading-state { color: var(--muted); }
 
+.hero-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.group-tabs [aria-current="page"], .days .day-tab[aria-current="date"] { background: var(--lavender); color: var(--indigo-ink); font-weight: 600; }
+.group-panel { max-width: 900px; }
+.group-words { list-style: none; padding: 0; margin: 24px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.group-words li { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 12px; border-radius: var(--radius-control); background: #f6f7fc; overflow-wrap: anywhere; }
+.group-words p { margin-top: 3px; }
+.group-item-index { flex: 0 0 2.2rem; color: var(--indigo-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.group-answer-form { margin-top: 24px; }
+.group-answer-form [name="answer"] { margin-top: 12px; min-height: 84px; resize: vertical; }
+.group-answer-form h3 { font-size: 1.3rem; overflow-wrap: anywhere; }
+.group-report, .group-feedback { padding: 16px; border-radius: var(--radius-control); margin-top: 18px; background: #f6f7fc; overflow-wrap: anywhere; }
+.group-feedback-correct { background: var(--mint-bg); color: var(--mint-ink); }
+.group-feedback-miss { background: var(--amber-bg); color: var(--amber-ink); }
+.group-feedback .btn { margin-top: 10px; }
+.group-stats { display: flex; flex-wrap: wrap; gap: 10px 18px; list-style: none; padding: 0; margin: 12px 0; }
+.group-stats strong { color: var(--indigo-ink); }
+.group-finish { margin-top: 24px; }
+.group-finish .form-label { margin-top: 12px; }
+
 @media (hover: hover) and (pointer: fine) {
   .day-tab:hover { transform: translateY(-4px); box-shadow: var(--button-lift); }
   .day-tab:active { transform: scale(.96); box-shadow: var(--button-press); }
@@ -230,6 +249,8 @@ p { line-height: 1.65; }
   .hero, .board, .records { grid-template-columns: 1fr; }
   .hero { gap: 16px; }
   .hero .btn { justify-self: start; }
+  .hero-actions { justify-content: flex-start; }
+  .group-words { grid-template-columns: 1fr; }
   .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .entry { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); }
   .entry .btn { grid-column: 2; justify-self: end; }

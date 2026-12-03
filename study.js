@@ -15,6 +15,7 @@ const MARKS = { good: '记得', unsure: '模糊', wrong: '忘了' };
 const MODE_NAMES = { new: '学习新卡', review: '到期复习', quiz: '今日检测', card: '卡片练习' };
 const CARDS = Array.isArray(window.STUDY_CARDS) ? window.STUDY_CARDS : [];
 const BY_ID = new Map(CARDS.map(card => [card.id, card]));
+const groupPractice = typeof createGroupPractice === 'function' ? createGroupPractice(CARDS, window.GROUP_ANSWERS) : null;
 const STORAGE = 'cet4-sprint-2026-dec-v1';
 const BACKUP_FORMAT = 'cet4-study-progress';
 const MS_DAY = 86400000;
@@ -78,10 +79,14 @@ function safeLoad() {
     const days = data.days || {};
     const existing = Object.keys(cards).length || Object.keys(days).length;
     const settings = validDates(data.settings) ? data.settings : existing ? { ...ORIGINAL_DATES } : null;
-    return { cards, days, settings };
+    return { cards, days, settings, groupProgress: groupPractice?.cleanRecord(data.groupProgress, validISODate) || {} };
   } catch {
-    return { cards: {}, days: {}, settings: null };
+    return { cards: {}, days: {}, settings: null, groupProgress: {} };
   }
+}
+
+function validISODate(value) {
+  return Number.isFinite(dateNumber(value));
 }
 
 let state = safeLoad();
@@ -293,19 +298,22 @@ function todayPage() {
     const newCount = available.filter(card => card.kind === kind).length;
     const detail = kind === 'word' ? `${String(chosen[0].number).padStart(3,'0')}–${String(chosen.at(-1).number).padStart(3,'0')} · ${chosen.length} 词` :
       kind === 'template' ? `${chosen[0].group} · ${chosen.length} 句` : `${chosen.length} ${kind === 'term' ? '条' : '句'}`;
-    return `<div class="section-row"><div><h3>${label}</h3><p>${detail} · 已学 ${chosen.length - newCount}</p></div><button class="btn" data-action="start" data-mode="new" data-kind="${kind}" ${newCount ? '' : 'disabled'}>${newCount ? '学卡片' : '学完'}</button></div>`;
+    const action = kind === 'quote' ? `<button class="btn" data-action="start" data-mode="new" data-kind="${kind}" ${newCount ? '' : 'disabled'}>${newCount ? '学卡片' : '学完'}</button>` :
+      `<a class="btn" href="${groupLink(kind)}">${kind === 'word' ? '分组背词' : '按日学习'}</a>`;
+    return `<div class="section-row"><div><h3>${label}</h3><p>${detail} · 已学 ${chosen.length - newCount}</p></div>${action}</div>`;
   }).join('');
   return `${heading('今日计划', `${shortDate(dayDate(1))}至${shortDate(dayDate(7))} · 背诵、视频课程与真题练习`, `<span class="countdown">${countdown}</span>`)}
     ${shortWindow ? '<p class="note-card">你的考试日在第 7 天或更早。可按实际空闲时间提前学习后续任务。</p>' : ''}
     ${dayTabs()}
     <section class="hero"><div><span class="eyebrow">第 ${day} 天 · ${shortDate(dayDate(day))} ${dayName(day)}</span><h2>${next.main}</h2>
       <p>${due.length ? `有 ${due.length} 张到期卡片，先复习再开始新内容。` : day === 7 ? '把一周学过的内容拉通测一遍，集中补错。' : '按计划学习，用今日检测找出明天要复习的内容。'}</p></div>
-      <button class="btn primary" data-action="start" data-mode="${start[0]}">${start[1]}</button>
+      <div class="hero-actions"><button class="btn primary" data-action="start" data-mode="${start[0]}">${start[1]}</button>
+      <a class="btn" href="${groupLink('word')}">分组学习</a></div>
     </section>
     <div class="board"><div class="stack">
       <section class="panel"><div class="panel-head">${panelTitle('到期复习', '↺')}<span class="tag">${due.length} 张</span></div>
         <p>${due.length ? '建议用 15–20 分钟，先复习没记牢的卡片。每张独立保存，随时可继续。' : '当前没有已到期的卡片。'}</p>
-        <div class="btn-group"><button class="btn" data-action="start" data-mode="review" ${due.length ? '' : 'disabled'}>复习到期卡片</button><a class="btn" href="#review">查看复习队列</a></div>
+        <div class="btn-group"><button class="btn" data-action="start" data-mode="review" ${due.length ? '' : 'disabled'}>复习到期卡片</button><a class="btn" href="#review">查看复习队列</a><a class="btn" href="#groups/word/review">复习昨天的词</a></div>
       </section>
       <section class="panel"><div class="panel-head">${panelTitle('新内容', 'Aa')}<span class="tag">${count.learned} / ${count.all} 张</span></div>
         ${dailyKinds || '<p>今天做全范围抽测和错题复测。</p>'}</section>
@@ -339,7 +347,7 @@ function renderLibraryList() {
 
 function libraryView() {
   const kinds = Object.keys(KINDS);
-  return `${heading('卡片库', '从 19 页速记 PDF 整理的 655 张学习卡片。')}
+  return `${heading('卡片库', '从 19 页速记 PDF 整理的 655 张学习卡片。', `<a class="btn" href="${groupLink(libraryKind === 'quote' ? 'word' : libraryKind)}">分组学习</a>`)}
     <div class="summary-grid">${kinds.map(kind => `<div class="panel"><strong>${CARDS.filter(card => card.kind === kind).length}</strong><p>${KINDS[kind]}</p></div>`).join('')}</div>
     <section class="panel"><div class="tabs" aria-label="卡片分类">${kinds.map(kind => `<button class="btn" data-action="library-kind" data-kind="${kind}" aria-pressed="${libraryKind === kind}">${KINDS[kind]}</button>`).join('')}</div>
       <div class="search-row"><input class="field" id="library-search" type="search" aria-label="搜索中英文" placeholder="搜索英文或中文" maxlength="150" value="${esc(query)}"><button class="btn" data-action="clear-search">清空</button></div>
@@ -414,13 +422,13 @@ function render() {
   const action = APP.contains(active) && active?.dataset.action;
   const focusSelector = action ? ['action', 'mode', 'kind', 'type', 'day', 'shift'].filter(key => key in active.dataset)
     .map(key => `[data-${key}="${CSS.escape(active.dataset[key])}"]`).join('') : null;
-  const views = { today: todayPage, library: libraryView, review: reviewView, records: recordsView, settings: settingsView };
+  const views = { today: todayPage, library: libraryView, review: reviewView, records: recordsView, settings: settingsView, groups: groupView };
   APP.innerHTML = views[pageName]();
   const exam = document.querySelector('#exam-summary');
   exam.hidden = !state.settings;
   if (state.settings) exam.querySelector('strong').textContent = `${shortDate(state.settings.examDate)}${state.settings.examDate === ORIGINAL_DATES.examDate ? ' · 上午' : ''}`;
   document.querySelectorAll('[data-nav]').forEach(link => {
-    if (link.dataset.nav === pageName) link.setAttribute('aria-current', 'page');
+    if (link.dataset.nav === pageName || (pageName === 'groups' && link.dataset.nav === 'library')) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
   if (pageName === 'library') renderLibraryList();
@@ -428,8 +436,8 @@ function render() {
 }
 
 function navigate() {
-  const requested = location.hash.slice(1);
-  pageName = !state.settings ? 'settings' : ['today','library','review','records','settings'].includes(requested) ? requested : 'today';
+  const [requested] = location.hash.slice(1).split('/');
+  pageName = !state.settings ? 'settings' : ['today','library','review','records','settings','groups'].includes(requested) ? requested : 'today';
   render();
   window.scrollTo(0, 0);
 }
@@ -514,19 +522,23 @@ function reveal(skip) {
   DIALOG.querySelector('[data-grade="good"]')?.focus();
 }
 
-function gradeCard(grade) {
-  if (!session?.revealed || !(grade in MARKS)) return;
-  const card = session.deck[session.index];
+function recordCardGrade(card, grade, practiceDay, increment = 1) {
   const previous = state.cards[card.id];
   const remembered = grade === 'good';
-  const lastDay = Math.max(day, previous?.lastDay || 0);
-  const firstDay = previous?.firstDay || day;
+  const lastDay = Math.max(practiceDay, previous?.lastDay || 0);
+  const firstDay = previous?.firstDay || practiceDay;
   const spacedDay = firstDay + 3 > lastDay ? firstDay + 3 : lastDay + 3;
   state.cards[card.id] = {
     grade, lastDay, firstDay,
     due: remembered ? spacedDay : lastDay + 1,
-    seen: (previous?.seen || 0) + 1,
+    seen: (previous?.seen || 0) + increment,
   };
+  return remembered;
+}
+
+function gradeCard(grade) {
+  if (!session?.revealed || !(grade in MARKS)) return;
+  const remembered = recordCardGrade(session.deck[session.index], grade, day);
   session.index++;
   if (remembered) session.good++;
   if (session.mode === 'quiz') {
@@ -592,7 +604,8 @@ function cleanBackup(payload) {
     if (integer(item.timer?.until, 1, Date.now() + timer * 60000)) result.timer = { until: item.timer.until };
     else if (integer(item.timer?.left, 0, timer * 60000)) result.timer = { left: item.timer.left };
   }
-  return { settings: { startDate: saved.settings.startDate, examDate: saved.settings.examDate }, cards, days };
+  return { settings: { startDate: saved.settings.startDate, examDate: saved.settings.examDate }, cards, days,
+    groupProgress: groupPractice?.cleanRecord(saved.groupProgress, validISODate) || {} };
 }
 
 function openPlan() {
@@ -611,7 +624,7 @@ async function importProgress(file) {
     try { payload = JSON.parse(await file.text()); }
     catch { throw new Error('无法读取文件，请选择本学习站导出的 JSON 文件。'); }
     const next = cleanBackup(payload);
-    if ((Object.keys(state.cards).length || Object.keys(state.days).length) &&
+    if ((Object.keys(state.cards).length || Object.keys(state.days).length || Object.keys(state.groupProgress).length) &&
       !window.confirm('导入会替换此浏览器已有的学习进度。确定导入吗？')) return;
     state = next;
     save();
@@ -623,6 +636,11 @@ async function importProgress(file) {
 }
 
 APP.addEventListener('submit', event => {
+  if (event.target.id === 'group-answer-form') {
+    event.preventDefault();
+    submitGroupAnswer(event.target.elements.answer.value);
+    return;
+  }
   if (event.target.id !== 'schedule-form') return;
   event.preventDefault();
   const form = new FormData(event.target);
@@ -643,6 +661,10 @@ document.addEventListener('click', event => {
   const trigger = event.target.closest('[data-action]');
   if (!trigger || trigger.disabled) return;
   const { action, mode, kind, card, type } = trigger.dataset;
+  if (action.startsWith('group-')) {
+    handleGroupAction(action);
+    return;
+  }
   switch (action) {
     case 'day':
       day = Number(trigger.dataset.day);

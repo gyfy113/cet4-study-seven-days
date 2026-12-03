@@ -1,8 +1,9 @@
 'use strict';
 
 const PREFIX = 'cet4-study-';
-const CACHE = `${PREFIX}20261202-soft-2`;
-const FILES = ['index.html', 'style.css', 'content.js', 'app.js', 'offline.html', 'inter-latin.woff2'];
+const REVISION = 'groups-3';
+const CACHE = `${PREFIX}20261203-${REVISION}`;
+const FILES = ['index.html', 'study.css', 'content.js', 'group-practice.js', 'group-answers.js', 'group-view.js', 'study.js', 'offline.html', 'inter-latin.woff2'];
 const localFiles = new Set(FILES.map(path => new URL(path, self.location.href).href));
 const index = new URL('index.html', self.location.href).href;
 
@@ -19,6 +20,8 @@ self.addEventListener('fetch', event => {
   const request = event.request;
   const asset = new URL(request.url);
   if (request.method !== 'GET' || asset.origin !== self.location.origin) return;
+  const requested = asset.searchParams.get('v');
+  if (request.mode !== 'navigate' && requested && requested !== REVISION) return;
   asset.search = '';
   if (request.mode === 'navigate') {
     const target = localFiles.has(asset.href) ? asset.href : index;

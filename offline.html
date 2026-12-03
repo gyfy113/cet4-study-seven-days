@@ -199,6 +199,25 @@ p { line-height: 1.65; }
 .settings-stack .btn-group .form-label { width: 100%; }
 .loading-state { color: var(--muted); }
 
+.hero-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.group-tabs [aria-current="page"], .days .day-tab[aria-current="date"] { background: var(--lavender); color: var(--indigo-ink); font-weight: 600; }
+.group-panel { max-width: 900px; }
+.group-words { list-style: none; padding: 0; margin: 24px 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.group-words li { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 12px; border-radius: var(--radius-control); background: #f6f7fc; overflow-wrap: anywhere; }
+.group-words p { margin-top: 3px; }
+.group-item-index { flex: 0 0 2.2rem; color: var(--indigo-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.group-answer-form { margin-top: 24px; }
+.group-answer-form [name="answer"] { margin-top: 12px; min-height: 84px; resize: vertical; }
+.group-answer-form h3 { font-size: 1.3rem; overflow-wrap: anywhere; }
+.group-report, .group-feedback { padding: 16px; border-radius: var(--radius-control); margin-top: 18px; background: #f6f7fc; overflow-wrap: anywhere; }
+.group-feedback-correct { background: var(--mint-bg); color: var(--mint-ink); }
+.group-feedback-miss { background: var(--amber-bg); color: var(--amber-ink); }
+.group-feedback .btn { margin-top: 10px; }
+.group-stats { display: flex; flex-wrap: wrap; gap: 10px 18px; list-style: none; padding: 0; margin: 12px 0; }
+.group-stats strong { color: var(--indigo-ink); }
+.group-finish { margin-top: 24px; }
+.group-finish .form-label { margin-top: 12px; }
+
 @media (hover: hover) and (pointer: fine) {
   .day-tab:hover { transform: translateY(-4px); box-shadow: var(--button-lift); }
   .day-tab:active { transform: scale(.96); box-shadow: var(--button-press); }
@@ -239,6 +258,8 @@ p { line-height: 1.65; }
   .hero, .board, .records { grid-template-columns: 1fr; }
   .hero { gap: 16px; }
   .hero .btn { justify-self: start; }
+  .hero-actions { justify-content: flex-start; }
+  .group-words { grid-template-columns: 1fr; }
   .summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .entry { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); }
   .entry .btn { grid-column: 2; justify-self: end; }
@@ -283,6 +304,546 @@ window.STUDY_CARDS = [{"id":"v001","kind":"word","prompt":"alter","answer":"改�
 <script>
 'use strict';
 
+const GROUP_DAILY = { word: 86, term: 20, template: 3 };
+const GROUP_KINDS = ['word', 'term', 'template'];
+const GROUP_RESULTS = ['correct', 'wrong', 'close', 'skip'];
+
+function createGroupPractice(cards, alternatives = {}, random = Math.random) {
+  const byId = new Map(cards.map(card => [card.id, card]));
+  const collections = Object.fromEntries(GROUP_KINDS.map(kind => [kind,
+    cards.filter(card => card.kind === kind).sort((a, b) => a.number - b.number),
+  ]));
+  const batches = Object.fromEntries(GROUP_KINDS.map(kind => {
+    const byDay = Array.from({ length: 7 }, () => []);
+    for (const card of collections[kind]) {
+      const day = Math.min(kind === 'word' ? 6 : 7, Math.ceil(card.number / GROUP_DAILY[kind]));
+      byDay[day - 1].push(card);
+    }
+    const groups = [];
+    for (const [day, entries] of byDay.entries()) {
+      const size = kind === 'word' ? 24 : GROUP_DAILY[kind];
+      for (let start = 0; start < entries.length; start += size) {
+        groups.push({ number: groups.length + 1, day: day + 1, cards: entries.slice(start, start + size) });
+      }
+    }
+    return [kind, groups];
+  }));
+
+  function groups(kind) {
+    return batches[kind].length;
+  }
+
+  function words(kind, number) {
+    return batches[kind][number - 1]?.cards || [];
+  }
+
+  function dayGroups(kind, date) {
+    return batches[kind].filter(group => group.day === date);
+  }
+
+  function distinct(ids) {
+    const seen = new Set();
+    return ids.filter(id => {
+      const key = byId.get(id)?.prompt.normalize('NFKC').trim().toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  function shuffle(ids) {
+    const list = [...ids];
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list;
+  }
+
+  function start(ids, date) {
+    const queue = shuffle(distinct(ids));
+    return { date, round: 1, queue, answers: [], first: null };
+  }
+
+  function startGroup(kind, number, date, previous = []) {
+    return { ...start([...words(kind, number).map(card => card.id), ...previous], date), number };
+  }
+
+  function current(session) {
+    return session ? byId.get(session.queue[session.answers.length]) : undefined;
+  }
+
+  function last(session) {
+    const index = session.answers.length - 1;
+    return index >= 0 ? { card: byId.get(session.queue[index]), result: session.answers[index] } : null;
+  }
+
+  function report(session) {
+    const answers = session.answers.map((result, index) => ({ id: session.queue[index], result }));
+    const counts = Object.fromEntries(GROUP_RESULTS.map(result => [result, 0]));
+    for (const answer of answers) counts[answer.result]++;
+    return { counts, missed: answers.filter(item => item.result !== 'correct').map(item => item.id) };
+  }
+
+  function firstReport(session) {
+    return session.first || report(session);
+  }
+
+  function firstMisses(kind, session) {
+    const newIds = new Set(words(kind, session.number).map(card => card.id));
+    return firstReport(session).missed.filter(id => newIds.has(id));
+  }
+
+  function revise(session) {
+    if (session.answers.length) session.answers[session.answers.length - 1] = 'correct';
+  }
+
+  function retry(session) {
+    const result = report(session);
+    if (current(session) || !result.missed.length) return false;
+    if (session.round === 1) session.first = result;
+    session.round++;
+    session.queue = shuffle(result.missed);
+    session.answers = [];
+    delete session.lastInput;
+    return true;
+  }
+
+  function finished(session) {
+    return Boolean(session?.queue.length && !current(session) && report(session).missed.length === 0);
+  }
+
+  function daily(kind, data, date) {
+    return distinct(Object.values(data.sessions).filter(item => item.date === date)
+      .flatMap(item => firstMisses(kind, item)));
+  }
+
+  function answer(session, input, userMeanings = []) {
+    const card = current(session);
+    if (!card || !input.trim()) return null;
+    const result = classifyGroupAnswer(card, input, alternatives, userMeanings);
+    session.answers.push(result);
+    if (result === 'wrong' || result === 'close') session.lastInput = input.trim();
+    else delete session.lastInput;
+    return result;
+  }
+
+  function cleanRecord(input, validDate) {
+    if (!input || typeof input !== 'object') return {};
+    const data = {};
+    for (const kind of GROUP_KINDS) {
+      const saved = input[kind];
+      if (!saved || typeof saved !== 'object') continue;
+      const entry = { sessions: {}, reviews: {}, accepted: {} };
+      data[kind] = entry;
+      for (const card of collections[kind]) {
+        const aliases = saved.accepted?.[card.id];
+        if (!Array.isArray(aliases)) continue;
+        entry.accepted[card.id] = aliases.filter(value => typeof value === 'string' && value.trim() && value.length <= 350).slice(0, 12);
+      }
+      const filterIds = (list, eligible) => Array.isArray(list) ?
+        [...new Set(list.filter(id => eligible.has(id)))].slice(0, eligible.size) : [];
+      const pickSession = (item, eligible) => {
+        if (!item || !validDate(item.date) || !Number.isSafeInteger(item.round) || item.round < 1 ||
+            !Array.isArray(item.queue) || !item.queue.length || !Array.isArray(item.answers)) return null;
+        const queue = distinct(filterIds(item.queue, eligible));
+        if (queue.length !== item.queue.length || item.answers.length > queue.length ||
+            item.answers.some(result => !GROUP_RESULTS.includes(result))) return null;
+        let first = null;
+        if (item.round > 1) {
+          if (!item.first || !GROUP_RESULTS.every(result => Number.isInteger(item.first.counts?.[result]) &&
+              item.first.counts[result] >= 0 && item.first.counts[result] <= eligible.size)) return null;
+          const missed = filterIds(item.first.missed, eligible);
+          if (missed.length !== item.first.counts.wrong + item.first.counts.close + item.first.counts.skip ||
+              !queue.every(id => missed.includes(id))) return null;
+          first = { counts: Object.fromEntries(GROUP_RESULTS.map(result => [result, item.first.counts[result]])), missed };
+        }
+        const clean = { date: item.date, round: item.round, queue, answers: item.answers.slice(), first };
+        if (['wrong', 'close'].includes(clean.answers.at(-1)) && typeof item.lastInput === 'string') clean.lastInput = item.lastInput.slice(0, 350);
+        return clean;
+      };
+      for (let number = 1; number <= groups(kind); number++) {
+        const eligible = new Set([...words(kind, number), ...(number > 1 ? words(kind, number - 1) : [])].map(card => card.id));
+        const session = pickSession(saved.sessions?.[number], eligible);
+        if (session) entry.sessions[number] = { ...session, number };
+      }
+      for (const [date, review] of Object.entries(saved.reviews || {})) {
+        if (!validDate(date)) continue;
+        const eligible = new Set(collections[kind].map(card => card.id));
+        const session = pickSession(review, eligible);
+        if (session) entry.reviews[date] = session;
+      }
+    }
+    return data;
+  }
+
+  return { groups, words, dayGroups, start, startGroup, current, last, report, firstReport, firstMisses, revise, retry, finished, daily, answer, cleanRecord };
+}
+
+function zhGroupMeaning(value) {
+  return value.normalize('NFKC').trim().replace(/^(?:我的答案是|答案是|这个词的意思是|它的意思是|意思是|意为)[\s:：]*/, '')
+    .replace(/[\s。.!！?？\-…“”"'‘’()（）]/g, '').replace(/的$/, '');
+}
+
+function enGroupMeaning(value, template = false) {
+  let text = value.normalize('NFKC').toLowerCase().trim().replace(/[’‘]/g, "'")
+    .replace(/\bcan't\b/g, 'cannot').replace(/\bdon't\b/g, 'do not').replace(/\blet's\b/g, 'let us')
+    .replace(/\bcan not\b/g, 'cannot').replace(/\btwenty[\s-]+four\b/g, '24');
+  if (template) text = text.replace(/\[[^\]]*\]|\{[^}]*\}|…+|\.{2,}|_+/g, ' @ ');
+  text = text.replace(/[^a-z0-9@ ]/g, char => char === "'" ? '' : ' ').replace(/\s+/g, ' ').trim();
+  return template ? text : text.replace(/^(?:the|a|an)\s+/, '');
+}
+
+function templateMatch(typed, expected) {
+  if (!expected.includes('@')) return typed === expected;
+  if (typed.replace(/@/g, '').replace(/\s+/g, ' ').trim() === expected.replace(/@/g, '').replace(/\s+/g, ' ').trim()) return true;
+  const chunks = expected.split('@').map(piece => piece.trim());
+  const input = ` ${typed} `;
+  let cursor = 0;
+  return chunks.every((chunk, i) => {
+    if (!chunk) return true;
+    const needle = ` ${chunk} `;
+    const index = i === chunks.length - 1 && input.endsWith(needle) ? input.length - needle.length : input.indexOf(needle, cursor);
+    if (index < cursor || (i === 0 && index !== 0) || (i === chunks.length - 1 && index + needle.length !== input.length)) return false;
+    cursor = index + needle.length - 1;
+    return true;
+  });
+}
+
+function editDistance(a, b) {
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1] + 1, previous[j] + 1, previous[j - 1] + (a[i - 1] !== b[j - 1]));
+    previous = next;
+  }
+  return previous[b.length];
+}
+
+function classifyGroupAnswer(card, input, alternatives, userMeanings = []) {
+  if (/^(?:过|跳过|不会|想不起来|不知道|skip|pass)[\s。.!！?？]*$/i.test(input.trim())) return 'skip';
+  const variants = alternatives[card.id] || alternatives[card.prompt];
+  const extra = [...(typeof variants === 'string' ? variants.split('|').filter(Boolean) : []), ...userMeanings];
+  const list = value => value.split(/[，,、；;\/／|\n]+/).filter(Boolean);
+  if (card.kind === 'word') {
+    const known = [...list(card.answer), ...extra].map(zhGroupMeaning).filter(Boolean);
+    const typed = list(input).map(zhGroupMeaning).filter(Boolean);
+    if (typed.some(item => known.includes(item))) return 'correct';
+    return typed.some(item => known.some(meaning => item.length >= 2 && meaning.length >= 2 &&
+      (meaning.includes(item) || editDistance(item, meaning) <= (meaning.length >= 5 ? 2 : 1)))) ? 'close' : 'wrong';
+  }
+  const template = card.kind === 'template';
+  const typed = (template ? [input] : list(input)).map(value => enGroupMeaning(value, template)).filter(Boolean);
+  const known = [card.answer, ...extra].map(value => enGroupMeaning(value, template));
+  if (typed.some(value => known.some(key => template ? templateMatch(value, key) : value === key))) return 'correct';
+  if (template) {
+    const tokens = new Set((typed[0] || '').split(' '));
+    return known.some(key => {
+      const fixed = key.split(' ').filter(token => token !== '@');
+      return fixed.filter(token => tokens.has(token)).length / fixed.length >= .7;
+    }) ? 'close' : 'wrong';
+  }
+  return typed.some(value => known.some(key => value.length >= 4 && key.length >= 4 &&
+    (key.split(' ').includes(value) || editDistance(value, key) <= Math.min(3, Math.max(1, Math.floor(key.length / 6)))))) ? 'close' : 'wrong';
+}
+
+if (typeof module === 'object' && module.exports) module.exports = { createGroupPractice, classifyGroupAnswer };
+
+</script>
+<script>
+'use strict';
+
+// Common alternative meanings and English renderings for the existing cards.
+window.GROUP_ANSWERS = {
+  alter: '变更|变动|修改|更改', burst: '炸裂|迸裂|爆炸|爆发|迸发|炸开', dispose: '处置掉|处理掉|摆脱|解决|丢弃',
+  blast: '爆裂|爆破|炸开|气流|一阵强风', consume: '耗费|耗用|用掉|消耗掉|吃|饮用|耗尽',
+  split: '拆分|分开|分割|裂开|劈裂', spit: '吐|吐口水|吐痰|啐', spill: '溅出|泼洒|洒落|倒出|泄露',
+  slip: '滑|滑动|滑脱|失足|失误|溜走|忽略', slide: '滑行|滑落|滑下|滑梯|投影片|滑',
+  bacteria: '细菌类|细菌群', breed: '养殖|饲养|培育|滋生|生殖|种类|品种的繁殖', budget: '预算案|做预算|制定预算',
+  candidate: '竞选者|候选者|考生|申请者|应聘者', campus: '校区|校院|大学校园',
+  liberal: '自由主义|自由主义的|宽容|宽容的|宽宏|大方|大方的|丰厚|丰富|自由|开明|慷慨',
+  transform: '改变|变换|改观|转化|转换|使改变|变革', transmit: '传递|输送|发射|传输|转播|传染',
+  transplant: '移栽|移植手术', transport: '搬运|运输工具|交通|输送|承运', shift: '轮班|换班|挪动|移动|转换|变动|转变|班次',
+  vary: '变动|不同|各不相同|变更|改变|变化不一', vanish: '消散|消逝|失踪|消亡', swallow: '吞咽|咽下|咽|吞|吞食',
+  suspicious: '可疑|怀疑', mild: '和缓|温和|温暖|轻微', tender: '嫩|柔嫩|温柔|脆弱|嫩的',
+  nuisance: '令人讨厌的东西|令人讨厌的人|讨厌的事|损害|妨害', accelerate: '加快|加快速度', absolute: '完全|绝对|无条件',
+  boundary: '界线|界限|边沿', catalog: '编目|名录|目录册', vague: '含糊|含糊不清|模糊不清', vain: '白费|无效|自负|徒劳无功',
+  extraordinary: '不寻常|不平常|杰出|出众|罕见', extreme: '极端|极度|极限', agent: '代理商|经纪人|特工|代理|动因',
+  alcohol: '酒|酒类|乙醇|酒精饮料', appeal: '请求|申诉|诉求|吸引力|恳求|呼求', appreciate: '感激|感谢|赏识|领会|理解|重视|升值',
+  approve: '同意|核准|认可|赞许', stimulate: '促进|鼓励|激发|使兴奋', acquire: '得到|取得|学到|收购|习得',
+  accomplish: '达成|办成|达到|做成', network: '网络系统|网|人脉|广播网|电视网', tide: '潮水|海潮|趋势',
+  tidy: '收拾|干净|整齐|整齐的', trace: '跟踪|追溯|踪迹|微量', torture: '酷刑|摧残|使痛苦', wander: '徘徊|漫步|游荡|流浪|走神',
+  preserve: '保留|贮藏|保持|维护', issue: '事项|议题|签发|发出|发放|出版|期', current: '潮流|电流|现行的|现在的',
+  abuse: '辱骂|谩骂|恶待|误用', academic: '学术性|学术|高校的', battery: '蓄电池', barrier: '阻碍|阻隔|栅栏|栏杆|屏障',
+  vessel: '舰船|血管|器皿|船只', oblige: '使感激|责成|迫使|给人帮忙', extent: '大小|广度|幅度',
+  decay: '腐朽|变坏|衰败|退化', decent: '得体|体面|像样|正派|相当好的', ruin: '毁灭|破坏|使破产',
+  tedious: '无聊|枯燥|冗长|单调乏味', tend: '容易|有倾向|护理', tendency: '趋向|走向', ultimate: '最后的|极限的|最大可能的',
+  undergo: '经受|接受|经历过', abundant: '大量|很多|充裕|丰盛|充沛', adopt: '采用|采取|领养|接受', adapt: '使适应|改写|调整|适合',
+  casual: '随便|非正式|碰巧|临时', trap: '圈套|捕捉|陷住', vacant: '空闲|未占用|空置|茫然',
+  enlarge: '扩大|放大|增大', bond: '纽带|联系|债券|黏合|粘合', staff: '员工|职员|人员|师资',
+  engage: '参加|着手|雇佣|吸引|从事|参与',
+
+  t001: 'cultural legacy', t002: 'twenty-four solar terms|24 traditional solar terms',
+  t003: 'traditional Chinese medicine|TCM', t004: 'Beijing opera|Jingju',
+  t005: 'Chinese brush calligraphy|calligraphy with a brush', t007: 'quadrangle courtyard|siheyuan|traditional Chinese courtyard house|courtyard residence',
+  t008: 'papercutting|paper-cutting', t009: 'china|porcelain ware|porcelain wares|porcelainware', t011: 'Chinese martial arts|wushu|kung fu',
+  t013: 'Duanwu Festival|Double Fifth Festival', t014: 'Chinese New Year|Lunar New Year', t015: 'Yuanxiao Festival',
+  t016: 'shadow play|Chinese shadow puppetry', t018: 'Chinese traditional painting|Chinese painting|guohua',
+  t020: 'fengshui', t021: 'Confucian thought|Confucian philosophy|Confucian ideas', t024: 'cultural transmission|cultural inheritance|passing down culture',
+  t025: 'ICH', t026: 'urbanisation', t027: 'ageing society|an ageing society',
+  t028: 'mandatory education|obligatory education', t030: 'educational equity|education equity|equity in education',
+  t031: 'rural revitalization|rural revitalisation|rural revival|revitalizing rural areas|revitalising rural areas',
+  t032: 'high-speed railway|high-speed railways|high-speed trains|high speed train|HSR', t033: 'metro|underground|metro system',
+  t034: 'bike sharing|bicycle sharing|shared bicycles|shared bike|shared bicycle', t036: 'community services',
+  t037: 'population census|national census', t039: "people's livelihood|people's living conditions|livelihoods of the people|public livelihood",
+  t040: 'employment first|employment-first policy|prioritizing employment|prioritising employment', t041: 'system of social security',
+  t043: 'migrant worker|rural migrant workers', t044: 'volunteer service|volunteer services|voluntary work|volunteer work',
+  t045: 'grass-roots governance|community-level governance', t046: 'public transportation|mass transit',
+  t047: 'housing security|housing assistance', t048: 'elderly care services|senior care|senior care services|eldercare',
+  t049: 'educational reform|reform of education', t050: 'health care reform|medical reform|medical system reform|health system reform',
+  t051: 'artificial intelligence', t053: '5G|fifth generation technology|fifth-generation mobile technology', t055: 'block chain|blockchain technology',
+  t056: 'virtual reality', t057: 'augmented reality', t059: 'electronic commerce|ecommerce|online commerce',
+  t061: 'NEV|NEVs|new energy vehicle', t062: 'smart homes|intelligent home', t063: 'cyber security|internet security|network security',
+  t066: 'astronautical engineering|space technology and engineering', t067: 'biotechnology',
+  t068: 'peak carbon emissions|carbon emissions peaking|reach peak carbon emissions|peak CO2 emissions',
+  t069: 'carbon-neutrality|become carbon neutral|achieve carbon neutrality', t070: 'garbage sorting|trash sorting|waste separation|garbage classification|waste classification',
+  t071: 'protect the environment|protection of the environment', t073: 'ecological awareness|environmental consciousness',
+  t074: 'ecological conservation|ecological protection|ecosystem conservation|ecosystem protection',
+  t075: 'environmentally friendly|environment-friendly|eco friendly', t076: 'BRI|One Belt One Road', t079: 'gross domestic product',
+  t080: 'consumption upgrading|consumption upgrade', t081: 'rural revitalization|rural revitalisation|rural revival|revitalizing rural areas|revitalising rural areas',
+  t082: 'FTZ|free trade area|free trade zones', t083: 'import and export|imports and export|import and exports',
+  t084: 'foreign direct investment|FDI', t085: 'private enterprises|privately owned companies|private businesses|privately owned enterprises',
+  t086: 'small and micro enterprises|micro and small businesses|micro and small enterprises', t089: 'supply-side structural reform',
+  t090: 'internal demand|demand at home', t091: 'globalisation', t092: 'industry chain|industrial chains',
+  t093: 'innovation-driven|innovation driven|powered by innovation', t094: 'coordinated development among regions|balanced regional development',
+  t095: 'financial technology|fin tech', t096: 'cross-border electronic commerce|cross border e-commerce',
+  t097: 'tax and fee reductions|reducing taxes and fees|tax cuts and fee reductions', t098: 'employment and entrepreneurship',
+  t099: 'environment for doing business|business climate', t100: 'digital RMB|e-CNY|digital renminbi',
+
+  p01: 'The emergence of [x] has revolutionized the way we [x]|The advent of [x] has completely changed the way we [x]',
+  p02: 'One of the most urgent problems facing our society today is [x]|One of the pressing issues facing society today is [x]',
+  p03: 'As the chart shows, there were significant changes in [x] between [x] and [x]|As can be seen from the chart, there have been remarkable changes in [x] between [x] and [x]',
+  p04: 'There is no doubt that [x]|It is beyond doubt that [x]|There can be no doubt that [x]',
+  p05: 'Although some may argue that [x], I firmly believe that [x]|While some may believe that [x], I firmly believe that [x]',
+  p06: 'In my view, [x]|In my opinion, [x]|As far as I am concerned, [x]|From my point of view, [x]',
+  p07: 'Several factors can explain this issue|Several factors can explain this phenomenon|A number of factors account for [x]|Several factors account for [x]',
+  p08: 'There is no doubt that [x] is the main reason behind this problem|Without a doubt, [x] is the key reason for this problem',
+  p09: 'Another factor worth looking at is [x]|Another factor to consider is [x]',
+  p10: 'On the one hand, [x]. On the other hand, [x].',
+  p11: 'Take [x] as an example. This shows that [x]|Take [x], for instance. This illustrates that [x]',
+  p12: '[x] leads to [x]|[x] brings about [x]|[x] will cause [x]|[x] can result in [x]|[x] will lead to [x]',
+  p13: 'In conclusion, [x] can greatly benefit us if used wisely|To sum up, we can benefit greatly from [x] if we use it wisely',
+  p14: "The importance of [x] cannot be overstated|The importance of [x] can't be overemphasized",
+  p15: 'Without [x], it is hard to achieve [x]|It is difficult to achieve [x] without [x]',
+  p16: 'Unless we take effective action, it is very likely that [x]|If we do not take effective measures, we are likely to [x]',
+  p17: 'Only through [x] can we [x] | Only by [x] will we be able to [x]',
+  p18: "Let's join hands to [x], creating a better future for all|Let us work together to [x] and create a better future for everyone",
+};
+
+</script>
+<script>
+'use strict';
+
+const GROUP_LABELS = { word: '单词', term: '翻译热词', template: '写作句式' };
+const RESULT_LABELS = { correct: '答对', wrong: '答错', close: '意思接近', skip: '跳过' };
+
+function groupLink(kind, studyDay = day, number) {
+  return `#groups/${kind}/study/${studyDay}${number ? `/${number}` : ''}`;
+}
+
+function groupContext() {
+  const [, requested, mode, suffix, specified] = location.hash.slice(1).split('/');
+  const kind = GROUP_KINDS.includes(requested) ? requested : 'word';
+  const data = state.groupProgress[kind] || { sessions: {}, reviews: {}, accepted: {} };
+  const today = TODAY_FORMAT.format(new Date());
+  const yesterday = shiftDate(today, -1);
+  if (mode === 'review') {
+    const date = Number.isFinite(dateNumber(suffix)) && suffix < today ? suffix : yesterday;
+    return { kind, data, today, yesterday, date, review: true, active: data.reviews[date] };
+  }
+  const studyDay = Number(suffix) >= 1 && Number(suffix) <= 7 && Number.isInteger(Number(suffix)) ? Number(suffix) : day;
+  const batches = groupPractice.dayGroups(kind, studyDay);
+  const started = batches.filter(item => data.sessions[item.number]);
+  const fallback = started.at(-1) || batches[0];
+  const requestedIndex = batches.findIndex(item => item.number === Number(specified));
+  const allowed = requestedIndex >= 0 && (requestedIndex === 0 || groupPractice.finished(data.sessions[batches[requestedIndex - 1].number]));
+  const group = allowed ? batches[requestedIndex] : fallback;
+  return { kind, data, today, yesterday, studyDay, batches, group, active: group && data.sessions[group.number] };
+}
+
+function groupTabs(ctx) {
+  const selectedDay = ctx.studyDay || day;
+  return `<div class="tabs group-tabs" aria-label="练习类别">${Object.entries(GROUP_LABELS).map(([kind, label]) =>
+    `<a class="btn" href="${ctx.review ? `#groups/${kind}/review` : groupLink(kind, selectedDay)}" ${ctx.kind === kind ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</div>
+    <div class="tabs group-tabs" aria-label="练习方式"><a class="btn" href="${groupLink(ctx.kind, selectedDay)}" ${ctx.review ? '' : 'aria-current="page"'}>分组学习</a>
+    <a class="btn" href="#groups/${ctx.kind}/review" ${ctx.review ? 'aria-current="page"' : ''}>复习昨天的词</a></div>`;
+}
+
+function groupDayTabs(ctx) {
+  return `<div class="days" aria-label="选择学习日">${PLANS.map(item => {
+    const [, month, date] = dayDate(item.day).split('-').map(Number);
+    return `<a class="day-tab" href="${groupLink(ctx.kind, item.day)}" ${ctx.studyDay === item.day ? 'aria-current="date"' : ''}>
+      <strong>${month}/${date}</strong><span>${dayName(item.day)}</span></a>`;
+  }).join('')}</div>`;
+}
+
+function groupNames(ids, kind) {
+  return ids.map(id => {
+    const card = BY_ID.get(id);
+    return card && card.kind === kind ? card.prompt : '';
+  }).filter(Boolean).join('、') || '无';
+}
+
+function progressText(ctx) {
+  const { kind, active, review, date, studyDay, group, data } = ctx;
+  const dates = [...new Set(Object.values(data.sessions).map(item => item.date))].sort();
+  const lists = dates.map(value => `${value} 首次未答对：${groupNames(groupPractice.daily(kind, data, value), kind)}`);
+  const current = review ? `${active.date}｜${GROUP_LABELS[kind]}｜复习 ${date} 已完成｜${active.round} 轮` :
+    `${active.date}｜${GROUP_LABELS[kind]}｜计划第 ${studyDay} 天、第 ${group.number} 组完成｜${active.round} 轮`;
+  const misses = review ? '' : `\n本组新内容首次未答对：${groupNames(groupPractice.firstMisses(kind, active), kind)}`;
+  return `四级冲刺学习站（原词表）\n${current}${misses}${lists.length ? `\n${lists.join('\n')}` : ''}`;
+}
+
+function roundReport(result, ctx, title) {
+  return `<div class="group-report"><h3>${title}</h3><ul class="group-stats">${Object.entries(RESULT_LABELS).map(([key, label]) =>
+    `<li><strong>${result.counts[key]}</strong> ${label}</li>`).join('')}</ul><p>未答对：${esc(groupNames(result.missed, ctx.kind))}</p></div>`;
+}
+
+function renderGroupRound(ctx) {
+  const active = ctx.active;
+  const card = groupPractice.current(active);
+  const last = groupPractice.last(active);
+  const label = ctx.review ? `复习 ${ctx.date}` : ctx.kind === 'word' ? `第 ${ctx.studyDay} 天 · 本日第 ${ctx.batches.indexOf(ctx.group) + 1} 组` : `第 ${ctx.studyDay} 天 · ${GROUP_LABELS[ctx.kind]}`;
+  const header = `<div class="panel-head">${panelTitle(label, '✓')}<span class="tag">第 ${active.round} 轮</span></div>`;
+  const feedback = last ? `<div class="group-feedback ${last.result === 'correct' ? 'group-feedback-correct' : 'group-feedback-miss'}" role="status"><strong>${esc(last.card.prompt)} · ${RESULT_LABELS[last.result]}</strong>${last.result === 'correct' ? '' : `<p>参考释义：${esc(last.card.answer)}</p>`}
+    ${['wrong', 'close'].includes(last.result) ? '<button class="btn" type="button" data-action="group-correct" title="把刚才的正确同义表达加入本机判分">更正为答对</button>' : ''}</div>` : '';
+  if (card) {
+    const prefix = `${active.answers.length + 1}/${active.queue.length}：`;
+    const prompt = `${prefix}${card.prompt}${card.kind === 'word' ? ' 是什么意思？' : ''}`;
+    return `<section class="panel group-panel">${header}${feedback}
+      <form id="group-answer-form" class="group-answer-form">
+        <h3 id="group-question">${esc(prompt)}</h3>
+        <textarea class="field" aria-labelledby="group-question" id="group-answer" name="answer" maxlength="350" rows="2" required></textarea>
+        <div class="btn-group"><button class="btn primary" type="submit">提交答案</button><button class="btn" type="button" data-action="group-skip">跳过</button></div>
+      </form>
+    </section>`;
+  }
+
+  const result = groupPractice.report(active);
+  const done = groupPractice.finished(active);
+  const next = ctx.group && ctx.batches[ctx.batches.indexOf(ctx.group) + 1];
+  return `<section class="panel group-panel">${header}${feedback}
+    ${active.first ? roundReport(active.first, ctx, '首轮结果') : ''}
+    ${roundReport(result, ctx, active.round === 1 ? '首轮结果' : `第 ${active.round} 轮补测结果`)}
+    ${done ? `<div class="group-finish"><h3>${ctx.review ? '复习完成' : '本组完成'}</h3>
+        ${!ctx.review ? `<p>本组新内容首次未答对：${esc(groupNames(groupPractice.firstMisses(ctx.kind, active), ctx.kind))}</p>` : ''}
+        <label class="form-label">可复制的进度记录<textarea id="group-progress-copy" rows="4" readonly>${esc(progressText(ctx))}</textarea></label>
+        <div class="btn-group"><button class="btn" data-action="group-copy">复制进度记录</button>
+          ${!ctx.review && next ? `<a class="btn primary" href="${groupLink(ctx.kind, ctx.studyDay, next.number)}">开始下一组</a>` : ''}
+          <a class="btn" href="#settings">导出完整进度</a></div></div>` :
+      `<div class="btn-group"><button class="btn primary" data-action="group-retry">开始第 ${active.round + 1} 轮补测（${result.missed.length} 道）</button></div>`}
+    </section>`;
+}
+
+function renderGroupLesson(ctx) {
+  if (!ctx.group) return `<section class="panel"><h2>第 ${ctx.studyDay} 天</h2><p>今天安排复习和抽测。</p><div class="btn-group"><a class="btn primary" href="#groups/${ctx.kind}/review">复习昨天的词</a></div></section>`;
+  const { cards } = ctx.group;
+  const number = ctx.batches.indexOf(ctx.group) + 1;
+  return `<section class="panel group-panel"><div class="panel-head">${panelTitle(ctx.kind === 'word' ? `本日第 ${number} 组` : GROUP_LABELS[ctx.kind], 'Aa')}<span class="tag">${cards.length} 条</span></div>
+    <p>${ctx.kind === 'word' ? '按词表顺序看英文和中文释义。' : '按当天计划看中文和英文。检测时填写英文，句式里的省略处可用省略号或填入示例。'}</p>
+    <ol class="group-words">${cards.map(card => `<li><span class="group-item-index">${card.number}</span><div><strong>${esc(card.prompt)}</strong><p>${esc(card.answer)}</p></div></li>`).join('')}</ol>
+    <div class="btn-group"><button class="btn primary" data-action="group-start">学完了，开始检测</button></div></section>`;
+}
+
+function groupView() {
+  if (!groupPractice) return `${heading('分组学习', '练习脚本暂时加载失败。')}<button class="btn primary" data-action="reload">重新加载</button>`;
+  const ctx = groupContext();
+  const direction = ctx.kind === 'word' ? '英译汉' : '汉译英';
+  const pending = Object.entries(ctx.data.reviews).filter(([date, item]) => date !== ctx.date && !groupPractice.finished(item));
+  const old = pending.length ? `<div class="tabs group-tabs" aria-label="待完成复习">${pending.map(([date]) =>
+    `<a class="btn" href="#groups/${ctx.kind}/review/${date}">继续 ${date} 复习</a>`).join('')}</div>` : '';
+  if (ctx.review) {
+    const missed = groupPractice.daily(ctx.kind, ctx.data, ctx.date);
+    return `${heading('第二天复习', `${GROUP_LABELS[ctx.kind]} · ${direction} · 复习 ${ctx.date} 首次没答对的内容。`)}${groupTabs(ctx)}${old}${ctx.active ? renderGroupRound(ctx) :
+      `<section class="panel group-panel"><div class="panel-head">${panelTitle('待复习', '↺')}<span class="tag">${missed.length} 条</span></div><p>${missed.length ? '上一天各组首次未答对的内容已经去重，补测时答对的也会复习。' : '这一天没有首次未答对的记录。'}</p>
+      <div class="btn-group"><button class="btn primary" data-action="group-start" ${missed.length ? '' : 'disabled'}>开始复习</button></div></section>`}`;
+  }
+  return `${heading('分组学习', `${GROUP_LABELS[ctx.kind]} · ${direction} · 按第 ${ctx.studyDay} 天的学习计划`)}${groupTabs(ctx)}${groupDayTabs(ctx)}
+    ${ctx.batches.length > 1 ? `<div class="tabs group-tabs" aria-label="当天的分组">${ctx.batches.map((item, index) => {
+      const unlocked = index === 0 || groupPractice.finished(ctx.data.sessions[ctx.batches[index - 1].number]);
+      return unlocked ? `<a class="btn" href="${groupLink(ctx.kind, ctx.studyDay, item.number)}" ${ctx.group?.number === item.number ? 'aria-current="page"' : ''}>第 ${index + 1} 组 · ${item.cards.length} 个</a>` :
+        `<button class="btn" disabled title="完成前一组后解锁">第 ${index + 1} 组 · ${item.cards.length} 个</button>`;
+    }).join('')}</div>` : ''}
+    ${ctx.active ? renderGroupRound(ctx) : renderGroupLesson(ctx)}`;
+}
+
+function refreshGroup(focusAnswer = false) {
+  save();
+  render();
+  if (focusAnswer) (APP.querySelector('#group-answer') || APP.querySelector('[data-action="group-retry"], [data-action="group-copy"]'))?.focus({ preventScroll: true });
+}
+
+function submitGroupAnswer(value) {
+  const ctx = groupContext();
+  if (!ctx.active) return;
+  const card = groupPractice.current(ctx.active);
+  if (!card) return;
+  const outcome = groupPractice.answer(ctx.active, value, ctx.data.accepted[card.id]);
+  if (!outcome) { toast('请输入答案，或点击「跳过」。'); return; }
+  const date = Math.min(7, Math.max(1, currentDay()));
+  recordCardGrade(card, { correct: 'good', wrong: 'wrong', close: 'unsure', skip: 'wrong' }[outcome], date);
+  refreshGroup(true);
+}
+
+async function copyGroupProgress() {
+  const input = APP.querySelector('#group-progress-copy');
+  if (!input) return;
+  try {
+    await navigator.clipboard.writeText(input.value);
+    toast('进度记录已复制。');
+  } catch {
+    input.focus();
+    input.select();
+    toast('已选中进度记录，可以使用浏览器的复制操作。');
+  }
+}
+
+function handleGroupAction(action) {
+  const ctx = groupContext();
+  if (action === 'group-copy') return copyGroupProgress();
+  if (action === 'group-skip') return submitGroupAnswer('跳过');
+  if (action === 'group-start' && !ctx.active) {
+    const data = state.groupProgress[ctx.kind] ||= ctx.data;
+    if (ctx.review) {
+      const ids = groupPractice.daily(ctx.kind, data, ctx.date);
+      if (!ids.length) return;
+      data.reviews[ctx.date] = groupPractice.start(ids, ctx.today);
+    } else if (ctx.group) {
+      const previous = data.sessions[ctx.group.number - 1];
+      const missed = previous ? groupPractice.firstMisses(ctx.kind, previous) : [];
+      data.sessions[ctx.group.number] = groupPractice.startGroup(ctx.kind, ctx.group.number, ctx.today, missed);
+    }
+    refreshGroup(true);
+  }
+  if (action === 'group-retry' && ctx.active && groupPractice.retry(ctx.active)) refreshGroup(true);
+  if (action === 'group-correct' && ctx.active) {
+    const last = groupPractice.last(ctx.active);
+    if (!last || !['wrong','close'].includes(last.result)) return;
+    if (ctx.active.lastInput) {
+      const previous = ctx.data.accepted[last.card.id] || [];
+      ctx.data.accepted[last.card.id] = [...new Set([ctx.active.lastInput, ...previous])].slice(0, 12);
+      delete ctx.active.lastInput;
+    }
+    groupPractice.revise(ctx.active);
+    recordCardGrade(last.card, 'good', Math.min(7, Math.max(1, currentDay())), 0);
+    refreshGroup(true);
+  }
+}
+
+</script>
+<script>
+'use strict';
+
 const PLANS = [
   { day: 1, main: '阅读摸底，启动背词', course: '课程 0:00–2:00', video: 120, book: '真题册 · A 卷', exercise: '两篇仔细阅读，给错题找原文依据', timer: 20 },
   { day: 2, main: '长篇匹配与翻译', course: '课程 2:00–4:00', video: 120, book: '真题册 · A 卷', exercise: '一组长篇匹配，再做一段限时翻译', timer: 30 },
@@ -298,6 +859,7 @@ const MARKS = { good: '记得', unsure: '模糊', wrong: '忘了' };
 const MODE_NAMES = { new: '学习新卡', review: '到期复习', quiz: '今日检测', card: '卡片练习' };
 const CARDS = Array.isArray(window.STUDY_CARDS) ? window.STUDY_CARDS : [];
 const BY_ID = new Map(CARDS.map(card => [card.id, card]));
+const groupPractice = typeof createGroupPractice === 'function' ? createGroupPractice(CARDS, window.GROUP_ANSWERS) : null;
 const STORAGE = 'cet4-sprint-2026-dec-v1';
 const BACKUP_FORMAT = 'cet4-study-progress';
 const MS_DAY = 86400000;
@@ -361,10 +923,14 @@ function safeLoad() {
     const days = data.days || {};
     const existing = Object.keys(cards).length || Object.keys(days).length;
     const settings = validDates(data.settings) ? data.settings : existing ? { ...ORIGINAL_DATES } : null;
-    return { cards, days, settings };
+    return { cards, days, settings, groupProgress: groupPractice?.cleanRecord(data.groupProgress, validISODate) || {} };
   } catch {
-    return { cards: {}, days: {}, settings: null };
+    return { cards: {}, days: {}, settings: null, groupProgress: {} };
   }
+}
+
+function validISODate(value) {
+  return Number.isFinite(dateNumber(value));
 }
 
 let state = safeLoad();
@@ -576,19 +1142,22 @@ function todayPage() {
     const newCount = available.filter(card => card.kind === kind).length;
     const detail = kind === 'word' ? `${String(chosen[0].number).padStart(3,'0')}–${String(chosen.at(-1).number).padStart(3,'0')} · ${chosen.length} 词` :
       kind === 'template' ? `${chosen[0].group} · ${chosen.length} 句` : `${chosen.length} ${kind === 'term' ? '条' : '句'}`;
-    return `<div class="section-row"><div><h3>${label}</h3><p>${detail} · 已学 ${chosen.length - newCount}</p></div><button class="btn" data-action="start" data-mode="new" data-kind="${kind}" ${newCount ? '' : 'disabled'}>${newCount ? '学卡片' : '学完'}</button></div>`;
+    const action = kind === 'quote' ? `<button class="btn" data-action="start" data-mode="new" data-kind="${kind}" ${newCount ? '' : 'disabled'}>${newCount ? '学卡片' : '学完'}</button>` :
+      `<a class="btn" href="${groupLink(kind)}">${kind === 'word' ? '分组背词' : '按日学习'}</a>`;
+    return `<div class="section-row"><div><h3>${label}</h3><p>${detail} · 已学 ${chosen.length - newCount}</p></div>${action}</div>`;
   }).join('');
   return `${heading('今日计划', `${shortDate(dayDate(1))}至${shortDate(dayDate(7))} · 背诵、视频课程与真题练习`, `<span class="countdown">${countdown}</span>`)}
     ${shortWindow ? '<p class="note-card">你的考试日在第 7 天或更早。可按实际空闲时间提前学习后续任务。</p>' : ''}
     ${dayTabs()}
     <section class="hero"><div><span class="eyebrow">第 ${day} 天 · ${shortDate(dayDate(day))} ${dayName(day)}</span><h2>${next.main}</h2>
       <p>${due.length ? `有 ${due.length} 张到期卡片，先复习再开始新内容。` : day === 7 ? '把一周学过的内容拉通测一遍，集中补错。' : '按计划学习，用今日检测找出明天要复习的内容。'}</p></div>
-      <button class="btn primary" data-action="start" data-mode="${start[0]}">${start[1]}</button>
+      <div class="hero-actions"><button class="btn primary" data-action="start" data-mode="${start[0]}">${start[1]}</button>
+      <a class="btn" href="${groupLink('word')}">分组学习</a></div>
     </section>
     <div class="board"><div class="stack">
       <section class="panel"><div class="panel-head">${panelTitle('到期复习', '↺')}<span class="tag">${due.length} 张</span></div>
         <p>${due.length ? '建议用 15–20 分钟，先复习没记牢的卡片。每张独立保存，随时可继续。' : '当前没有已到期的卡片。'}</p>
-        <div class="btn-group"><button class="btn" data-action="start" data-mode="review" ${due.length ? '' : 'disabled'}>复习到期卡片</button><a class="btn" href="#review">查看复习队列</a></div>
+        <div class="btn-group"><button class="btn" data-action="start" data-mode="review" ${due.length ? '' : 'disabled'}>复习到期卡片</button><a class="btn" href="#review">查看复习队列</a><a class="btn" href="#groups/word/review">复习昨天的词</a></div>
       </section>
       <section class="panel"><div class="panel-head">${panelTitle('新内容', 'Aa')}<span class="tag">${count.learned} / ${count.all} 张</span></div>
         ${dailyKinds || '<p>今天做全范围抽测和错题复测。</p>'}</section>
@@ -622,7 +1191,7 @@ function renderLibraryList() {
 
 function libraryView() {
   const kinds = Object.keys(KINDS);
-  return `${heading('卡片库', '从 19 页速记 PDF 整理的 655 张学习卡片。')}
+  return `${heading('卡片库', '从 19 页速记 PDF 整理的 655 张学习卡片。', `<a class="btn" href="${groupLink(libraryKind === 'quote' ? 'word' : libraryKind)}">分组学习</a>`)}
     <div class="summary-grid">${kinds.map(kind => `<div class="panel"><strong>${CARDS.filter(card => card.kind === kind).length}</strong><p>${KINDS[kind]}</p></div>`).join('')}</div>
     <section class="panel"><div class="tabs" aria-label="卡片分类">${kinds.map(kind => `<button class="btn" data-action="library-kind" data-kind="${kind}" aria-pressed="${libraryKind === kind}">${KINDS[kind]}</button>`).join('')}</div>
       <div class="search-row"><input class="field" id="library-search" type="search" aria-label="搜索中英文" placeholder="搜索英文或中文" maxlength="150" value="${esc(query)}"><button class="btn" data-action="clear-search">清空</button></div>
@@ -697,13 +1266,13 @@ function render() {
   const action = APP.contains(active) && active?.dataset.action;
   const focusSelector = action ? ['action', 'mode', 'kind', 'type', 'day', 'shift'].filter(key => key in active.dataset)
     .map(key => `[data-${key}="${CSS.escape(active.dataset[key])}"]`).join('') : null;
-  const views = { today: todayPage, library: libraryView, review: reviewView, records: recordsView, settings: settingsView };
+  const views = { today: todayPage, library: libraryView, review: reviewView, records: recordsView, settings: settingsView, groups: groupView };
   APP.innerHTML = views[pageName]();
   const exam = document.querySelector('#exam-summary');
   exam.hidden = !state.settings;
   if (state.settings) exam.querySelector('strong').textContent = `${shortDate(state.settings.examDate)}${state.settings.examDate === ORIGINAL_DATES.examDate ? ' · 上午' : ''}`;
   document.querySelectorAll('[data-nav]').forEach(link => {
-    if (link.dataset.nav === pageName) link.setAttribute('aria-current', 'page');
+    if (link.dataset.nav === pageName || (pageName === 'groups' && link.dataset.nav === 'library')) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
   if (pageName === 'library') renderLibraryList();
@@ -711,8 +1280,8 @@ function render() {
 }
 
 function navigate() {
-  const requested = location.hash.slice(1);
-  pageName = !state.settings ? 'settings' : ['today','library','review','records','settings'].includes(requested) ? requested : 'today';
+  const [requested] = location.hash.slice(1).split('/');
+  pageName = !state.settings ? 'settings' : ['today','library','review','records','settings','groups'].includes(requested) ? requested : 'today';
   render();
   window.scrollTo(0, 0);
 }
@@ -797,19 +1366,23 @@ function reveal(skip) {
   DIALOG.querySelector('[data-grade="good"]')?.focus();
 }
 
-function gradeCard(grade) {
-  if (!session?.revealed || !(grade in MARKS)) return;
-  const card = session.deck[session.index];
+function recordCardGrade(card, grade, practiceDay, increment = 1) {
   const previous = state.cards[card.id];
   const remembered = grade === 'good';
-  const lastDay = Math.max(day, previous?.lastDay || 0);
-  const firstDay = previous?.firstDay || day;
+  const lastDay = Math.max(practiceDay, previous?.lastDay || 0);
+  const firstDay = previous?.firstDay || practiceDay;
   const spacedDay = firstDay + 3 > lastDay ? firstDay + 3 : lastDay + 3;
   state.cards[card.id] = {
     grade, lastDay, firstDay,
     due: remembered ? spacedDay : lastDay + 1,
-    seen: (previous?.seen || 0) + 1,
+    seen: (previous?.seen || 0) + increment,
   };
+  return remembered;
+}
+
+function gradeCard(grade) {
+  if (!session?.revealed || !(grade in MARKS)) return;
+  const remembered = recordCardGrade(session.deck[session.index], grade, day);
   session.index++;
   if (remembered) session.good++;
   if (session.mode === 'quiz') {
@@ -875,7 +1448,8 @@ function cleanBackup(payload) {
     if (integer(item.timer?.until, 1, Date.now() + timer * 60000)) result.timer = { until: item.timer.until };
     else if (integer(item.timer?.left, 0, timer * 60000)) result.timer = { left: item.timer.left };
   }
-  return { settings: { startDate: saved.settings.startDate, examDate: saved.settings.examDate }, cards, days };
+  return { settings: { startDate: saved.settings.startDate, examDate: saved.settings.examDate }, cards, days,
+    groupProgress: groupPractice?.cleanRecord(saved.groupProgress, validISODate) || {} };
 }
 
 function openPlan() {
@@ -894,7 +1468,7 @@ async function importProgress(file) {
     try { payload = JSON.parse(await file.text()); }
     catch { throw new Error('无法读取文件，请选择本学习站导出的 JSON 文件。'); }
     const next = cleanBackup(payload);
-    if ((Object.keys(state.cards).length || Object.keys(state.days).length) &&
+    if ((Object.keys(state.cards).length || Object.keys(state.days).length || Object.keys(state.groupProgress).length) &&
       !window.confirm('导入会替换此浏览器已有的学习进度。确定导入吗？')) return;
     state = next;
     save();
@@ -906,6 +1480,11 @@ async function importProgress(file) {
 }
 
 APP.addEventListener('submit', event => {
+  if (event.target.id === 'group-answer-form') {
+    event.preventDefault();
+    submitGroupAnswer(event.target.elements.answer.value);
+    return;
+  }
   if (event.target.id !== 'schedule-form') return;
   event.preventDefault();
   const form = new FormData(event.target);
@@ -926,6 +1505,10 @@ document.addEventListener('click', event => {
   const trigger = event.target.closest('[data-action]');
   if (!trigger || trigger.disabled) return;
   const { action, mode, kind, card, type } = trigger.dataset;
+  if (action.startsWith('group-')) {
+    handleGroupAction(action);
+    return;
+  }
   switch (action) {
     case 'day':
       day = Number(trigger.dataset.day);
