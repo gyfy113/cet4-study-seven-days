@@ -1,6 +1,6 @@
 'use strict';
 
-const GROUP_LABELS = { word: '单词', term: '翻译热词', template: '写作句式' };
+const GROUP_LABELS = { term: '翻译热词', template: '写作句式' };
 const RESULT_LABELS = { correct: '答对', wrong: '答错', close: '意思接近', skip: '跳过' };
 
 function groupLink(kind, studyDay = day, number) {
@@ -9,7 +9,7 @@ function groupLink(kind, studyDay = day, number) {
 
 function groupContext() {
   const [, requested, mode, suffix, specified] = location.hash.slice(1).split('/');
-  const kind = GROUP_KINDS.includes(requested) ? requested : 'word';
+  const kind = GROUP_KINDS.includes(requested) ? requested : 'term';
   const data = state.groupProgress[kind] || { sessions: {}, reviews: {}, accepted: {} };
   const today = TODAY_FORMAT.format(new Date());
   const yesterday = shiftDate(today, -1);
@@ -57,19 +57,34 @@ function progressText(ctx) {
   const current = review ? `${active.date}｜${GROUP_LABELS[kind]}｜复习 ${date} 已完成｜${active.round} 轮` :
     `${active.date}｜${GROUP_LABELS[kind]}｜计划第 ${studyDay} 天、第 ${group.number} 组完成｜${active.round} 轮`;
   const misses = review ? '' : `\n本组新内容首次未答对：${groupNames(groupPractice.firstMisses(kind, active), kind)}`;
-  return `四级冲刺学习站（原词表）\n${current}${misses}${lists.length ? `\n${lists.join('\n')}` : ''}`;
+  return `四级冲刺学习站\n${current}${misses}${lists.length ? `\n${lists.join('\n')}` : ''}`;
 }
 
-function roundReport(result, ctx, title) {
+function roundReport(result, names, title) {
   return `<div class="group-report"><h3>${title}</h3><ul class="group-stats">${Object.entries(RESULT_LABELS).map(([key, label]) =>
-    `<li><strong>${result.counts[key]}</strong> ${label}</li>`).join('')}</ul><p>未答对：${esc(groupNames(result.missed, ctx.kind))}</p></div>`;
+    `<li><strong>${result.counts[key]}</strong> ${label}</li>`).join('')}</ul><p>未答对：${esc(names(result.missed))}</p></div>`;
 }
 
 function renderGroupRound(ctx) {
-  const active = ctx.active;
-  const card = groupPractice.current(active);
-  const last = groupPractice.last(active);
-  const label = ctx.review ? `复习 ${ctx.date}` : ctx.kind === 'word' ? `第 ${ctx.studyDay} 天 · 本日第 ${ctx.batches.indexOf(ctx.group) + 1} 组` : `第 ${ctx.studyDay} 天 · ${GROUP_LABELS[ctx.kind]}`;
+  const label = ctx.review ? `复习 ${ctx.date}` : `第 ${ctx.studyDay} 天 · ${GROUP_LABELS[ctx.kind]}`;
+  const next = ctx.group && ctx.batches[ctx.batches.indexOf(ctx.group) + 1];
+  const names = ids => groupNames(ids, ctx.kind);
+  return renderPracticeRound(groupPractice, ctx.active, label, names, () => `
+    <h3>${ctx.review ? '复习完成' : '本组完成'}</h3>
+    ${ctx.review ? '' : `<p>本组新内容首次未答对：${esc(names(groupPractice.firstMisses(ctx.kind, ctx.active)))}</p>`}
+    ${practiceCopyField(progressText(ctx))}
+    <div class="btn-group"><button class="btn" data-action="group-copy">复制进度记录</button>
+      ${!ctx.review && next ? `<a class="btn primary" href="${groupLink(ctx.kind, ctx.studyDay, next.number)}">开始下一组</a>` : ''}
+      <a class="btn" href="#settings">导出完整进度</a></div>`);
+}
+
+function practiceCopyField(value) {
+  return `<label class="form-label">可复制的进度记录<textarea id="group-progress-copy" rows="4" readonly>${esc(value)}</textarea></label>`;
+}
+
+function renderPracticeRound(engine, active, label, names, finish) {
+  const card = engine.current(active);
+  const last = engine.last(active);
   const header = `<div class="panel-head">${panelTitle(label, '✓')}<span class="tag">第 ${active.round} 轮</span></div>`;
   const feedback = last ? `<div class="group-feedback ${last.result === 'correct' ? 'group-feedback-correct' : 'group-feedback-miss'}" role="status"><strong>${esc(last.card.prompt)} · ${RESULT_LABELS[last.result]}</strong>${last.result === 'correct' ? '' : `<p>参考释义：${esc(last.card.answer)}</p>`}
     ${['wrong', 'close'].includes(last.result) ? '<button class="btn" type="button" data-action="group-correct" title="把刚才的正确同义表达加入本机判分">更正为答对</button>' : ''}</div>` : '';
@@ -85,18 +100,12 @@ function renderGroupRound(ctx) {
     </section>`;
   }
 
-  const result = groupPractice.report(active);
-  const done = groupPractice.finished(active);
-  const next = ctx.group && ctx.batches[ctx.batches.indexOf(ctx.group) + 1];
+  const result = engine.report(active);
+  const done = engine.finished(active);
   return `<section class="panel group-panel">${header}${feedback}
-    ${active.first ? roundReport(active.first, ctx, '首轮结果') : ''}
-    ${roundReport(result, ctx, active.round === 1 ? '首轮结果' : `第 ${active.round} 轮补测结果`)}
-    ${done ? `<div class="group-finish"><h3>${ctx.review ? '复习完成' : '本组完成'}</h3>
-        ${!ctx.review ? `<p>本组新内容首次未答对：${esc(groupNames(groupPractice.firstMisses(ctx.kind, active), ctx.kind))}</p>` : ''}
-        <label class="form-label">可复制的进度记录<textarea id="group-progress-copy" rows="4" readonly>${esc(progressText(ctx))}</textarea></label>
-        <div class="btn-group"><button class="btn" data-action="group-copy">复制进度记录</button>
-          ${!ctx.review && next ? `<a class="btn primary" href="${groupLink(ctx.kind, ctx.studyDay, next.number)}">开始下一组</a>` : ''}
-          <a class="btn" href="#settings">导出完整进度</a></div></div>` :
+    ${active.first ? roundReport(active.first, names, '首轮结果') : ''}
+    ${roundReport(result, names, active.round === 1 ? '首轮结果' : `第 ${active.round} 轮补测结果`)}
+    ${done ? `<div class="group-finish">${finish()}</div>` :
       `<div class="btn-group"><button class="btn primary" data-action="group-retry">开始第 ${active.round + 1} 轮补测（${result.missed.length} 道）</button></div>`}
     </section>`;
 }
@@ -104,9 +113,8 @@ function renderGroupRound(ctx) {
 function renderGroupLesson(ctx) {
   if (!ctx.group) return `<section class="panel"><h2>第 ${ctx.studyDay} 天</h2><p>今天安排复习和抽测。</p><div class="btn-group"><a class="btn primary" href="#groups/${ctx.kind}/review">复习昨天的词</a></div></section>`;
   const { cards } = ctx.group;
-  const number = ctx.batches.indexOf(ctx.group) + 1;
-  return `<section class="panel group-panel"><div class="panel-head">${panelTitle(ctx.kind === 'word' ? `本日第 ${number} 组` : GROUP_LABELS[ctx.kind], 'Aa')}<span class="tag">${cards.length} 条</span></div>
-    <p>${ctx.kind === 'word' ? '按词表顺序看英文和中文释义。' : '按当天计划看中文和英文。检测时填写英文，句式里的省略处可用省略号或填入示例。'}</p>
+  return `<section class="panel group-panel"><div class="panel-head">${panelTitle(GROUP_LABELS[ctx.kind], 'Aa')}<span class="tag">${cards.length} 条</span></div>
+    <p>按当天计划看中文和英文。检测时填写英文。${ctx.kind === 'template' ? '句式里的省略处可用省略号或填入示例。' : ''}</p>
     <ol class="group-words">${cards.map(card => `<li><span class="group-item-index">${card.number}</span><div><strong>${esc(card.prompt)}</strong><p>${esc(card.answer)}</p></div></li>`).join('')}</ol>
     <div class="btn-group"><button class="btn primary" data-action="group-start">学完了，开始检测</button></div></section>`;
 }
@@ -114,7 +122,7 @@ function renderGroupLesson(ctx) {
 function groupView() {
   if (!groupPractice) return `${heading('分组学习', '练习脚本暂时加载失败。')}<button class="btn primary" data-action="reload">重新加载</button>`;
   const ctx = groupContext();
-  const direction = ctx.kind === 'word' ? '英译汉' : '汉译英';
+  const direction = '汉译英';
   const pending = Object.entries(ctx.data.reviews).filter(([date, item]) => date !== ctx.date && !groupPractice.finished(item));
   const old = pending.length ? `<div class="tabs group-tabs" aria-label="待完成复习">${pending.map(([date]) =>
     `<a class="btn" href="#groups/${ctx.kind}/review/${date}">继续 ${date} 复习</a>`).join('')}</div>` : '';
@@ -125,11 +133,6 @@ function groupView() {
       <div class="btn-group"><button class="btn primary" data-action="group-start" ${missed.length ? '' : 'disabled'}>开始复习</button></div></section>`}`;
   }
   return `${heading('分组学习', `${GROUP_LABELS[ctx.kind]} · ${direction} · 按第 ${ctx.studyDay} 天的学习计划`)}${groupTabs(ctx)}${groupDayTabs(ctx)}
-    ${ctx.batches.length > 1 ? `<div class="tabs group-tabs" aria-label="当天的分组">${ctx.batches.map((item, index) => {
-      const unlocked = index === 0 || groupPractice.finished(ctx.data.sessions[ctx.batches[index - 1].number]);
-      return unlocked ? `<a class="btn" href="${groupLink(ctx.kind, ctx.studyDay, item.number)}" ${ctx.group?.number === item.number ? 'aria-current="page"' : ''}>第 ${index + 1} 组 · ${item.cards.length} 个</a>` :
-        `<button class="btn" disabled title="完成前一组后解锁">第 ${index + 1} 组 · ${item.cards.length} 个</button>`;
-    }).join('')}</div>` : ''}
     ${ctx.active ? renderGroupRound(ctx) : renderGroupLesson(ctx)}`;
 }
 
@@ -166,7 +169,6 @@ async function copyGroupProgress() {
 
 function handleGroupAction(action) {
   const ctx = groupContext();
-  if (action === 'group-copy') return copyGroupProgress();
   if (action === 'group-skip') return submitGroupAnswer('跳过');
   if (action === 'group-start' && !ctx.active) {
     const data = state.groupProgress[ctx.kind] ||= ctx.data;

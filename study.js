@@ -1,16 +1,16 @@
 'use strict';
 
 const PLANS = [
-  { day: 1, main: '阅读摸底，启动背词', course: '课程 0:00–2:00', video: 120, book: '真题册 · A 卷', exercise: '两篇仔细阅读，给错题找原文依据', timer: 20 },
+  { day: 1, main: '仔细阅读摸底', course: '课程 0:00–2:00', video: 120, book: '真题册 · A 卷', exercise: '两篇仔细阅读，给错题找原文依据', timer: 20 },
   { day: 2, main: '长篇匹配与翻译', course: '课程 2:00–4:00', video: 120, book: '真题册 · A 卷', exercise: '一组长篇匹配，再做一段限时翻译', timer: 30 },
   { day: 3, main: '完成一套计时真题', course: '课程 4:00–5:00', video: 60, book: '真题册 · B 卷', exercise: '整卷模拟，作文 30、听力时段 25、阅读 40、翻译 30 分钟。听力可作答，也可按全选 D 模拟。', timer: 125 },
   { day: 4, main: '订正整卷，补一个弱项', course: '课程 5:00–7:00', video: 120, book: '真题册 · B 卷＋专项书', exercise: '订正上一天的整卷，补一组最薄弱的阅读专项，重写作文或翻译里最卡的部分', timer: 40 },
   { day: 5, main: '限时写一篇作文', course: '课程 7:00–9:00', video: 120, book: '真题册 · A 卷', exercise: '写一篇 30 分钟作文，用熟悉的模板完成开头、论证和收尾', timer: 30 },
-  { day: 6, main: '完成首轮，练翻译', course: '课程 9:00–10:00', video: 60, book: '真题册', exercise: '另做一段真题翻译，再重做整卷订正时标出的阅读错题', timer: 30 },
+  { day: 6, main: '限时翻译与阅读错题', course: '课程 9:00–10:00', video: 60, book: '真题册', exercise: '另做一段真题翻译，再重做整卷订正时标出的阅读错题', timer: 30 },
   { day: 7, main: '全范围检测和错题复测', course: '回看课程笔记和错点', video: 20, book: '真题册 · B 卷＋专项书', exercise: '复测最容易丢分的题型，整理考前要翻的题号和错因', timer: 25 },
 ];
 
-const KINDS = { word: '重合词汇', term: '翻译热词', template: '写作模板', quote: '写作金句' };
+const KINDS = { term: '翻译热词', template: '写作句式', quote: '写作金句' };
 const MARKS = { good: '记得', unsure: '模糊', wrong: '忘了' };
 const MODE_NAMES = { new: '学习新卡', review: '到期复习', quiz: '今日检测', card: '卡片练习' };
 const CARDS = Array.isArray(window.STUDY_CARDS) ? window.STUDY_CARDS : [];
@@ -75,13 +75,13 @@ function currentDay(now = new Date()) {
 function safeLoad() {
   try {
     const data = JSON.parse(localStorage.getItem(STORAGE) || '{}');
-    const cards = data.cards || {};
+    const cards = Object.fromEntries(Object.entries(data.cards || {}).filter(([id]) => BY_ID.has(id)));
     const days = data.days || {};
     const existing = Object.keys(cards).length || Object.keys(days).length;
-    const settings = validDates(data.settings) ? data.settings : existing ? { ...ORIGINAL_DATES } : null;
-    return { cards, days, settings, groupProgress: groupPractice?.cleanRecord(data.groupProgress, validISODate) || {} };
+    const settings = validDates(data.settings) ? data.settings : existing ? { ...ORIGINAL_DATES } : proposedDates();
+    return cleanBackup({ format: BACKUP_FORMAT, version: 1, state: { ...data, cards, days, settings } });
   } catch {
-    return { cards: {}, days: {}, settings: null, groupProgress: {} };
+    return { cards: {}, days: {}, settings: proposedDates(), groupProgress: {}, vocabulary: cleanVocabulary() };
   }
 }
 
@@ -92,7 +92,7 @@ function validISODate(value) {
 let state = safeLoad();
 let day = Math.min(7, Math.max(1, currentDay()));
 let pageName = 'today';
-let libraryKind = 'word';
+let libraryKind = 'term';
 let query = '';
 let libraryPage = 1;
 let session = null;
@@ -125,8 +125,8 @@ function save() {
 }
 
 function dayFor(card) {
-  const size = { word: 86, term: 20, template: 3, quote: 4 }[card.kind];
-  return Math.min(card.kind === 'word' ? 6 : 7, Math.ceil(card.number / size));
+  const size = { ...GROUP_DAILY, quote: 4 }[card.kind];
+  return Math.min(7, Math.ceil(card.number / size));
 }
 
 function newCards(date = day) {
@@ -265,11 +265,11 @@ function tick() {
 }
 
 function heading(title, caption, right = '') {
-  return `<header class="page-head"><div><h1>${title}</h1><p>${caption}</p></div>${right}</header>`;
+  return `<header class="page-head"><div><h1>${title}</h1>${caption ? `<p>${caption}</p>` : ''}</div>${right}</header>`;
 }
 
-function panelTitle(title, icon) {
-  return `<h2 class="panel-title"><span class="icon-chip" aria-hidden="true">${icon}</span>${title}</h2>`;
+function panelTitle(title) {
+  return `<h2>${title}</h2>`;
 }
 
 function dayTabs() {
@@ -281,56 +281,46 @@ function dayTabs() {
 
 function todayPage() {
   const next = plan();
-  const available = newCards();
   const due = dueCards();
-  const count = counts(day);
   const quiz = quizResult(day);
-  const saved = getRecord(day);
   const examDate = state.settings.examDate;
   const gap = dateNumber(examDate) - dateNumber(TODAY_FORMAT.format(new Date()));
   const countdown = gap > 0 ? `距考试 ${gap} 天` : gap === 0 ? '今天考试' : '考试日已过';
-  const shortWindow = dateNumber(examDate) <= dateNumber(dayDate(7));
-  const start = due.length ? ['review', '开始复习'] : available.length ? ['new', '开始今天的背诵'] : ['quiz', quiz.done ? '再测一次' : '开始检测'];
   const prior = pendingBeforeToday();
+  const today = TODAY_FORMAT.format(new Date());
+  const pendingWords = personalQueue(today).length;
+  const missed = firstPersonalMisses(shiftDate(today, -1), personalPractice()).length;
   const dailyKinds = Object.entries(KINDS).map(([kind, label]) => {
     const chosen = CARDS.filter(card => card.kind === kind && dayFor(card) === day);
     if (!chosen.length) return '';
-    const newCount = available.filter(card => card.kind === kind).length;
-    const detail = kind === 'word' ? `${String(chosen[0].number).padStart(3,'0')}–${String(chosen.at(-1).number).padStart(3,'0')} · ${chosen.length} 词` :
-      kind === 'template' ? `${chosen[0].group} · ${chosen.length} 句` : `${chosen.length} ${kind === 'term' ? '条' : '句'}`;
+    const newCount = chosen.filter(card => !state.cards[card.id]).length;
+    const detail = kind === 'template' ? `${chosen[0].group} · ${chosen.length} 句` :
+      `${chosen.length} ${kind === 'term' ? '条' : '句'}`;
     const action = kind === 'quote' ? `<button class="btn" data-action="start" data-mode="new" data-kind="${kind}" ${newCount ? '' : 'disabled'}>${newCount ? '学卡片' : '学完'}</button>` :
-      `<a class="btn" href="${groupLink(kind)}">${kind === 'word' ? '分组背词' : '按日学习'}</a>`;
+      `<a class="btn" href="${groupLink(kind)}">学习与检测</a>`;
     return `<div class="section-row"><div><h3>${label}</h3><p>${detail} · 已学 ${chosen.length - newCount}</p></div>${action}</div>`;
   }).join('');
-  return `${heading('今日计划', `${shortDate(dayDate(1))}至${shortDate(dayDate(7))} · 背诵、视频课程与真题练习`, `<span class="countdown">${countdown}</span>`)}
-    ${shortWindow ? '<p class="note-card">你的考试日在第 7 天或更早。可按实际空闲时间提前学习后续任务。</p>' : ''}
+  return `${heading('今日计划', '', `<span class="countdown">${countdown}</span>`)}
     ${dayTabs()}
-    <section class="hero"><div><span class="eyebrow">第 ${day} 天 · ${shortDate(dayDate(day))} ${dayName(day)}</span><h2>${next.main}</h2>
-      <p>${due.length ? `有 ${due.length} 张到期卡片，先复习再开始新内容。` : day === 7 ? '把一周学过的内容拉通测一遍，集中补错。' : '按计划学习，用今日检测找出明天要复习的内容。'}</p></div>
-      <div class="hero-actions"><button class="btn primary" data-action="start" data-mode="${start[0]}">${start[1]}</button>
-      <a class="btn" href="${groupLink('word')}">分组学习</a></div>
+    <section class="plan-intro">
+      <span class="eyebrow">第 ${day} 天 · ${shortDate(dayDate(day))} ${dayName(day)}</span>
+      <h2>${next.main}</h2>
+      <div class="btn-group"><a class="btn primary" href="#words">查词并收词</a>
+        <a class="btn" href="#words/practice">检测生词${pendingWords ? `（${pendingWords}）` : ''}</a>
+        <a class="btn" href="#words/review">复习昨天的词${missed ? `（${missed}）` : ''}</a></div>
     </section>
-    <div class="board"><div class="stack">
-      <section class="panel"><div class="panel-head">${panelTitle('到期复习', '↺')}<span class="tag">${due.length} 张</span></div>
-        <p>${due.length ? '建议用 15–20 分钟，先复习没记牢的卡片。每张独立保存，随时可继续。' : '当前没有已到期的卡片。'}</p>
-        <div class="btn-group"><button class="btn" data-action="start" data-mode="review" ${due.length ? '' : 'disabled'}>复习到期卡片</button><a class="btn" href="#review">查看复习队列</a><a class="btn" href="#groups/word/review">复习昨天的词</a></div>
+    <div class="stack plan-sections">
+      ${exerciseFields()}
+      <section class="panel"><h2>翻译与写作</h2>${dailyKinds || '<p>做一次翻译和写作综合检测。</p>'}
+        <div class="btn-group">
+          <button class="btn" data-action="start" data-mode="review" ${due.length ? '' : 'disabled'}>到期复习（${due.length}）</button>
+          <button class="btn" data-action="start" data-mode="quiz">${quiz.done ? '再测一次' : quiz.completed ? '继续综合检测' : '综合检测'}</button>
+          <a class="btn" href="#review">查看复习队列</a>
+        </div>
       </section>
-      <section class="panel"><div class="panel-head">${panelTitle('新内容', 'Aa')}<span class="tag">${count.learned} / ${count.all} 张</span></div>
-        ${dailyKinds || '<p>今天做全范围抽测和错题复测。</p>'}</section>
-      <section class="panel"><div class="panel-head">${panelTitle('今日检测', '✓')}<span class="tag ${quiz.done ? 'success' : 'pending'}">${quiz.done ? '已完成' : '待完成'}</span></div>
-        <p>${day === 7 ? '全范围抽测 60 个词、20 条翻译热词、6 类写作模板。' : '混合抽测 18 个词、5 条翻译热词、1 个写作句型。'}</p>
-        <p>${quiz.total ? `已答 ${quiz.completed} / ${quiz.total} · 记得 ${quiz.good}` : '先作答，再对照答案自评。'}</p>
-        <div class="btn-group"><button class="btn primary" data-action="start" data-mode="quiz">${quiz.done ? '再测一次' : quiz.completed ? '继续检测' : '开始检测'}</button></div>
-      </section>
-      ${shortWindow ? '' : `<section class="panel"><h2>考前两天</h2><p>${shortDate(shiftDate(examDate, -2))}补漏，${shortDate(shiftDate(examDate, -1))}轻复习错词、错题和已经背熟的句型。</p></section>`}
-    </div><div class="stack">
-      ${courseFields()}${exerciseFields()}
-      <section class="panel"><h2>今日完成情况</h2>
-        <ul class="data-list"><li><span>新卡片</span><strong>${count.learned} / ${count.all}</strong></li><li><span>检测记得</span><strong>${quiz.good} / ${quiz.completed}</strong></li><li><span>课程</span><strong>${saved.courseDone ? '已完成' : '待完成'}</strong></li><li><span>练习</span><strong>${saved.exerciseDone ? '已完成' : '待完成'}</strong></li></ul>
-        ${prior.length ? `<div class="record-detail"><h3>前几天待补</h3>${prior.map(item => `<div class="section-row"><div><strong>${shortDate(dayDate(item.day))}</strong><p>${item.tasks.join('、')}</p></div><button class="btn" data-action="day" data-day="${item.day}">查看</button></div>`).join('')}</div>` : ''}
-        <p class="meta">页面打开时按北京时间提醒。清空时间可关闭该条提醒。</p>
-      </section>
-    </div></div>`;
+      ${courseFields()}
+      ${prior.length ? `<section class="panel"><h2>前几天待补</h2>${prior.map(item => `<div class="section-row"><div><strong>${shortDate(dayDate(item.day))}</strong><p>${item.tasks.join('、')}</p></div><button class="btn" data-action="day" data-day="${item.day}">查看</button></div>`).join('')}</section>` : ''}
+    </div>`;
 }
 
 function renderLibraryList() {
@@ -347,7 +337,7 @@ function renderLibraryList() {
 
 function libraryView() {
   const kinds = Object.keys(KINDS);
-  return `${heading('卡片库', '从 19 页速记 PDF 整理的 655 张学习卡片。', `<a class="btn" href="${groupLink(libraryKind === 'quote' ? 'word' : libraryKind)}">分组学习</a>`)}
+  return `${heading('翻译与写作', '复习翻译热词、写作句式和金句。', `<a class="btn" href="${groupLink(libraryKind === 'quote' ? 'template' : libraryKind)}">按日学习</a>`)}
     <div class="summary-grid">${kinds.map(kind => `<div class="panel"><strong>${CARDS.filter(card => card.kind === kind).length}</strong><p>${KINDS[kind]}</p></div>`).join('')}</div>
     <section class="panel"><div class="tabs" aria-label="卡片分类">${kinds.map(kind => `<button class="btn" data-action="library-kind" data-kind="${kind}" aria-pressed="${libraryKind === kind}">${KINDS[kind]}</button>`).join('')}</div>
       <div class="search-row"><input class="field" id="library-search" type="search" aria-label="搜索中英文" placeholder="搜索英文或中文" maxlength="150" value="${esc(query)}"><button class="btn" data-action="clear-search">清空</button></div>
@@ -359,11 +349,11 @@ function reviewView() {
   const due = dueCards();
   const weak = weakCards();
   const quiz = quizResult(day);
-  return `${heading('复习与检测', '当天检测、次日回看错卡、隔三天再回忆。')}${dayTabs()}
+  return `${heading('复习与检测', '复习翻译和写作卡片，检测真题生词。', '<a class="btn primary" href="#words/review">复习昨天的词</a>')}${dayTabs()}
     <div class="stack"><section class="panel"><div class="panel-head">${panelTitle(`第 ${day} 天到期复习`, '↺')}<span class="tag">${due.length} 张</span></div>
       <ul class="data-list">${Object.entries(KINDS).map(([kind, label]) => `<li><span>${label}</span><strong>${due.filter(card => card.kind === kind).length}</strong></li>`).join('')}</ul>
       <div class="btn-group"><button class="btn primary" data-action="start" data-mode="review" ${due.length ? '' : 'disabled'}>复习到期卡片</button></div>
-    </section><section class="panel"><div class="panel-head">${panelTitle(`第 ${day} 天检测`, '✓')}<span class="tag">${quiz.completed} / ${quiz.total || (day === 7 ? 86 : 24)} 张</span></div>
+    </section><section class="panel"><div class="panel-head">${panelTitle(`第 ${day} 天检测`, '✓')}<span class="tag">${quiz.completed} / ${quiz.total || (day === 7 ? 26 : 6)} 张</span></div>
       <p>${day === 7 ? '全范围抽测，优先抽反复答错的卡片。' : '会抽当天的新内容和以前学过的卡片，先作答再翻答案。'}</p>
       <div class="btn-group"><button class="btn primary" data-action="start" data-mode="quiz">${quiz.done ? '再测一次' : '开始或继续检测'}</button></div>
     </section><section class="panel"><div class="panel-head"><h2>易错卡片</h2><span class="tag pending">${weak.length} 张</span></div>
@@ -388,27 +378,26 @@ function recordsView() {
 }
 
 function settingsView() {
-  const firstVisit = !state.settings;
-  const dates = state.settings || proposedDates();
-  const offlineText = location.protocol === 'file:' ? '你打开的是离线文件，卡片和学习功能已在文件中。' :
-    offlineReady ? '已缓存学习站，可用同一浏览器离线打开。' : '首次联网打开时会缓存学习站，也可以下载独立离线文件。';
-  return `${heading(firstVisit ? '开始你的四级计划' : '学习设置', firstVisit ? '选好日期就能开始，学习记录保存在这个浏览器。' : '调整日期，备份个人进度或下载离线文件。')}
+  const dates = state.settings;
+  const offlineText = location.protocol === 'file:' ? '当前使用离线文件，内置词典可直接查词，也可以录词和复习。' :
+    offlineReady ? '已缓存学习站。离线可复习，查词限于已缓存的词典范围。' : '首次联网打开时会缓存学习站，也可以下载独立离线文件。';
+  return `${heading('学习设置', '调整日期，备份个人进度或下载离线文件。')}
     <form class="panel setup-card" id="schedule-form">${panelTitle('学习日期', '▦')}
       <div class="date-fields">
         <label class="form-label">开学日<input type="date" name="startDate" value="${esc(dates.startDate)}" required></label>
         <label class="form-label">考试日<input type="date" name="examDate" value="${esc(dates.examDate)}" required></label>
       </div>
-      ${firstVisit ? '' : '<p class="meta">调整日期后，已有进度继续对应原来的学习日序号。</p>'}
+      <p class="meta">调整日期后，计划进度继续对应原来的学习日序号。</p>
       <p class="form-feedback" role="alert" id="date-feedback" hidden></p>
-      <button type="submit" class="btn primary">${firstVisit ? '开始学习' : '保存日期'}</button>
+      <button type="submit" class="btn primary">保存日期</button>
     </form>
     <div class="stack settings-stack"><section class="panel"><h2>个人进度</h2><p>进度保存在当前浏览器。换设备或浏览器时，先导出，再在新设备导入。</p><div class="btn-group">
-      ${firstVisit ? '' : '<button class="btn" data-action="export-progress">导出进度</button>'}
+      <button class="btn" data-action="export-progress">导出进度</button>
       <label class="form-label">导入进度文件<input type="file" id="import-progress" accept=".json,application/json" aria-describedby="import-feedback"></label>
       <p id="import-feedback" class="meta" role="status" hidden>正在读取进度文件…</p>
     </div></section>
     <section class="panel"><h2>离线使用</h2><p id="offline-status">${offlineText}</p>
-      ${location.protocol === 'file:' ? '' : '<div class="btn-group"><a class="btn" href="offline.html" download="四级冲刺学习站-离线版.html">下载离线版</a></div>'}
+      ${location.protocol === 'file:' ? '' : '<div class="btn-group"><a class="btn" href="offline.html?v=words-3" download="四级冲刺学习站-离线版.html">下载离线版</a></div>'}
     </section></div>`;
 }
 
@@ -422,7 +411,7 @@ function render() {
   const action = APP.contains(active) && active?.dataset.action;
   const focusSelector = action ? ['action', 'mode', 'kind', 'type', 'day', 'shift'].filter(key => key in active.dataset)
     .map(key => `[data-${key}="${CSS.escape(active.dataset[key])}"]`).join('') : null;
-  const views = { today: todayPage, library: libraryView, review: reviewView, records: recordsView, settings: settingsView, groups: groupView };
+  const views = { today: todayPage, words: wordsView, library: libraryView, review: reviewView, records: recordsView, settings: settingsView, groups: groupView };
   APP.innerHTML = views[pageName]();
   const exam = document.querySelector('#exam-summary');
   exam.hidden = !state.settings;
@@ -436,10 +425,15 @@ function render() {
 }
 
 function navigate() {
-  const [requested] = location.hash.slice(1).split('/');
-  pageName = !state.settings ? 'settings' : ['today','library','review','records','settings','groups'].includes(requested) ? requested : 'today';
+  const [requested, kind, mode] = location.hash.slice(1).split('/');
+  if (requested === 'groups' && kind === 'word') {
+    location.replace(mode === 'review' ? '#words/review' : '#words');
+    return;
+  }
+  pageName = ['today', 'words', 'library', 'review', 'records', 'settings', 'groups'].includes(requested) ? requested : 'today';
   render();
   window.scrollTo(0, 0);
+  APP.focus({ preventScroll: true });
 }
 
 function shuffled(list) {
@@ -455,7 +449,7 @@ function buildQuiz() {
   const previous = getRecord(day).quiz;
   if (previous?.ids.length && previous.index < previous.ids.length) return previous;
   const eligible = CARDS.filter(card => dayFor(card) <= day);
-  const sampleSizes = day === 7 ? { word: 60, term: 20, template: 6 } : { word: 18, term: 5, template: 1 };
+  const sampleSizes = day === 7 ? { term: 20, template: 6 } : { term: 5, template: 1 };
   const ids = Object.entries(sampleSizes).flatMap(([kind, cap]) => {
     const category = eligible.filter(card => card.kind === kind);
     if (kind === 'template' && day === 7) {
@@ -499,7 +493,7 @@ function renderDialog() {
   const card = deck[index];
   DIALOG.innerHTML = `<div class="study-inner"><div class="study-top"><div><h2 id="study-title">${MODE_NAMES[mode]}</h2><p>第 ${day} 天 · ${card ? `${index + 1} / ${deck.length}` : '本组已完成'}</p></div><button class="btn" data-action="close-study">关闭</button></div>
     <progress class="meter" aria-label="本组进度" value="${index}" max="${deck.length}"></progress>
-    ${card ? `<section class="flashcard"><p class="meta">${KINDS[card.kind]}${card.group ? ` · ${esc(card.group)}` : ''}</p><h3 class="${card.kind === 'word' ? 'latin' : ''}">${esc(card.prompt)}</h3></section>
+    ${card ? `<section class="flashcard"><p class="meta">${KINDS[card.kind]}${card.group ? ` · ${esc(card.group)}` : ''}</p><h3>${esc(card.prompt)}</h3></section>
       ${revealed ? `<div class="answer-box"><strong>参考答案</strong><p>${esc(card.answer)}</p>${card.note ? `<p class="meta">${esc(card.note)}</p>` : ''}${attempt ? `<p class="meta">你的作答 ${esc(attempt)}</p>` : ''}</div>
       <div class="grade-row">${Object.entries(MARKS).map(([grade, label]) => `<button class="btn ${grade === 'good' ? 'primary' : grade === 'wrong' ? 'warn' : ''}" data-action="grade" data-grade="${grade}">${label}</button>`).join('')}</div>` : `
       ${mode === 'quiz' ? `<label class="form-label">你的作答<textarea id="attempt" maxlength="1600" placeholder="${card.kind === 'word' ? '先写出中文意思' : '先写出你记得的英文'}"></textarea></label><p class="meta" id="attempt-help" role="alert" hidden>先写出你记得的内容，也可以点「想不起来」。</p>` : `<p class="muted">${card.kind === 'word' ? '先回想中文意思，再翻开卡片。' : '先回想英文，再翻开卡片。'}</p>`}
@@ -596,7 +590,7 @@ function cleanBackup(payload) {
     for (const key of ['courseTime', 'exerciseTime']) if (typeof item[key] === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$|^$/.test(item[key])) result[key] = item[key];
     for (const [key, limit] of [['checkpoint', 160], ['exerciseNote', 2500]]) if (typeof item[key] === 'string') result[key] = item[key].slice(0, limit);
     const quiz = item.quiz;
-    if (Array.isArray(quiz?.ids) && quiz.ids.length && quiz.ids.length <= 86 &&
+    if (Array.isArray(quiz?.ids) && quiz.ids.length && quiz.ids.length <= 26 &&
       new Set(quiz.ids).size === quiz.ids.length && quiz.ids.every(id => BY_ID.has(id)) &&
       integer(quiz.index, 0, quiz.ids.length) && integer(quiz.good, 0, quiz.index)) {
       result.quiz = { ids: quiz.ids, index: quiz.index, good: quiz.good };
@@ -605,7 +599,7 @@ function cleanBackup(payload) {
     else if (integer(item.timer?.left, 0, timer * 60000)) result.timer = { left: item.timer.left };
   }
   return { settings: { startDate: saved.settings.startDate, examDate: saved.settings.examDate }, cards, days,
-    groupProgress: groupPractice?.cleanRecord(saved.groupProgress, validISODate) || {} };
+    groupProgress: groupPractice?.cleanRecord(saved.groupProgress, validISODate) || {}, vocabulary: cleanVocabulary(saved.vocabulary) };
 }
 
 function openPlan() {
@@ -624,7 +618,7 @@ async function importProgress(file) {
     try { payload = JSON.parse(await file.text()); }
     catch { throw new Error('无法读取文件，请选择本学习站导出的 JSON 文件。'); }
     const next = cleanBackup(payload);
-    if ((Object.keys(state.cards).length || Object.keys(state.days).length || Object.keys(state.groupProgress).length) &&
+    if ((Object.keys(state.cards).length || Object.keys(state.days).length || Object.keys(state.groupProgress).length || Object.keys(state.vocabulary.entries).length) &&
       !window.confirm('导入会替换此浏览器已有的学习进度。确定导入吗？')) return;
     state = next;
     save();
@@ -638,7 +632,15 @@ async function importProgress(file) {
 APP.addEventListener('submit', event => {
   if (event.target.id === 'group-answer-form') {
     event.preventDefault();
-    submitGroupAnswer(event.target.elements.answer.value);
+    const answer = event.target.elements.answer.value;
+    if (pageName === 'words') submitPersonalAnswer(answer);
+    else submitGroupAnswer(answer);
+    return;
+  }
+  if (event.target.id === 'word-search-form' || event.target.id === 'word-save-form') {
+    event.preventDefault();
+    if (event.target.id === 'word-search-form') findWord(event.target.elements.term.value);
+    else saveWord(event.target);
     return;
   }
   if (event.target.id !== 'schedule-form') return;
@@ -661,8 +663,11 @@ document.addEventListener('click', event => {
   const trigger = event.target.closest('[data-action]');
   if (!trigger || trigger.disabled) return;
   const { action, mode, kind, card, type } = trigger.dataset;
+  if (action.startsWith('word-')) return handleLookupAction(trigger);
+  if (action === 'group-copy') return copyGroupProgress();
   if (action.startsWith('group-')) {
-    handleGroupAction(action);
+    if (pageName === 'words') handlePersonalAction(action);
+    else handleGroupAction(action);
     return;
   }
   switch (action) {
@@ -698,7 +703,12 @@ document.addEventListener('click', event => {
 
 APP.addEventListener('input', event => {
   const field = event.target;
-  if (field.id === 'library-search') {
+  if (field.id === 'word-search' && lookup) {
+    lookup = null;
+    APP.querySelector('#lookup-result').innerHTML = '';
+    APP.querySelector('#lookup-result').setAttribute('aria-busy', 'false');
+    APP.querySelector('#word-search-status').hidden = true;
+  } else if (field.id === 'library-search') {
     query = field.value;
     libraryPage = 1;
     renderLibraryList();
@@ -749,6 +759,6 @@ if (location.protocol !== 'file:' && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => {
     offlineReady = true;
     const status = document.querySelector('#offline-status');
-    if (status) status.textContent = '已缓存学习站，可用同一浏览器离线打开。';
+    if (status) status.textContent = '已缓存学习站。离线可复习，查词限于已缓存的词典范围。';
   }).catch(() => {});
 }

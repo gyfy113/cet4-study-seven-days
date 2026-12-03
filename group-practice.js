@@ -1,7 +1,7 @@
 'use strict';
 
-const GROUP_DAILY = { word: 86, term: 20, template: 3 };
-const GROUP_KINDS = ['word', 'term', 'template'];
+const GROUP_DAILY = { term: 20, template: 3 };
+const GROUP_KINDS = ['term', 'template'];
 const GROUP_RESULTS = ['correct', 'wrong', 'close', 'skip'];
 
 function createGroupPractice(cards, alternatives = {}, random = Math.random) {
@@ -10,17 +10,11 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
     cards.filter(card => card.kind === kind).sort((a, b) => a.number - b.number),
   ]));
   const batches = Object.fromEntries(GROUP_KINDS.map(kind => {
-    const byDay = Array.from({ length: 7 }, () => []);
-    for (const card of collections[kind]) {
-      const day = Math.min(kind === 'word' ? 6 : 7, Math.ceil(card.number / GROUP_DAILY[kind]));
-      byDay[day - 1].push(card);
-    }
     const groups = [];
-    for (const [day, entries] of byDay.entries()) {
-      const size = kind === 'word' ? 24 : GROUP_DAILY[kind];
-      for (let start = 0; start < entries.length; start += size) {
-        groups.push({ number: groups.length + 1, day: day + 1, cards: entries.slice(start, start + size) });
-      }
+    const capacity = GROUP_DAILY[kind];
+    for (let start = 0; start < collections[kind].length; start += capacity) {
+      const day = groups.length + 1;
+      groups.push({ number: day, day, cards: collections[kind].slice(start, start + capacity) });
     }
     return [kind, groups];
   }));
@@ -137,36 +131,15 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
         if (!Array.isArray(aliases)) continue;
         entry.accepted[card.id] = aliases.filter(value => typeof value === 'string' && value.trim() && value.length <= 350).slice(0, 12);
       }
-      const filterIds = (list, eligible) => Array.isArray(list) ?
-        [...new Set(list.filter(id => eligible.has(id)))].slice(0, eligible.size) : [];
-      const pickSession = (item, eligible) => {
-        if (!item || !validDate(item.date) || !Number.isSafeInteger(item.round) || item.round < 1 ||
-            !Array.isArray(item.queue) || !item.queue.length || !Array.isArray(item.answers)) return null;
-        const queue = distinct(filterIds(item.queue, eligible));
-        if (queue.length !== item.queue.length || item.answers.length > queue.length ||
-            item.answers.some(result => !GROUP_RESULTS.includes(result))) return null;
-        let first = null;
-        if (item.round > 1) {
-          if (!item.first || !GROUP_RESULTS.every(result => Number.isInteger(item.first.counts?.[result]) &&
-              item.first.counts[result] >= 0 && item.first.counts[result] <= eligible.size)) return null;
-          const missed = filterIds(item.first.missed, eligible);
-          if (missed.length !== item.first.counts.wrong + item.first.counts.close + item.first.counts.skip ||
-              !queue.every(id => missed.includes(id))) return null;
-          first = { counts: Object.fromEntries(GROUP_RESULTS.map(result => [result, item.first.counts[result]])), missed };
-        }
-        const clean = { date: item.date, round: item.round, queue, answers: item.answers.slice(), first };
-        if (['wrong', 'close'].includes(clean.answers.at(-1)) && typeof item.lastInput === 'string') clean.lastInput = item.lastInput.slice(0, 350);
-        return clean;
-      };
       for (let number = 1; number <= groups(kind); number++) {
         const eligible = new Set([...words(kind, number), ...(number > 1 ? words(kind, number - 1) : [])].map(card => card.id));
-        const session = pickSession(saved.sessions?.[number], eligible);
+        const session = cleanPracticeSession(saved.sessions?.[number], eligible, validDate);
         if (session) entry.sessions[number] = { ...session, number };
       }
       for (const [date, review] of Object.entries(saved.reviews || {})) {
         if (!validDate(date)) continue;
         const eligible = new Set(collections[kind].map(card => card.id));
-        const session = pickSession(review, eligible);
+        const session = cleanPracticeSession(review, eligible, validDate);
         if (session) entry.reviews[date] = session;
       }
     }
@@ -174,6 +147,26 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
   }
 
   return { groups, words, dayGroups, start, startGroup, current, last, report, firstReport, firstMisses, revise, retry, finished, daily, answer, cleanRecord };
+}
+
+function cleanPracticeSession(item, eligible, validDate) {
+  if (!item || !validDate(item.date) || !Number.isSafeInteger(item.round) || item.round < 1 ||
+      !Array.isArray(item.queue) || !item.queue.length || !Array.isArray(item.answers)) return null;
+  const queue = [...new Set(item.queue.filter(id => eligible.has(id)))];
+  if (queue.length !== item.queue.length || item.answers.length > queue.length ||
+      item.answers.some(result => !GROUP_RESULTS.includes(result))) return null;
+  let first = null;
+  if (item.round > 1) {
+    if (!Array.isArray(item.first?.missed) || !GROUP_RESULTS.every(result => Number.isInteger(item.first.counts?.[result]) &&
+        item.first.counts[result] >= 0 && item.first.counts[result] <= eligible.size)) return null;
+    const missed = [...new Set(item.first.missed.filter(id => eligible.has(id)))];
+    if (missed.length !== item.first.counts.wrong + item.first.counts.close + item.first.counts.skip ||
+        !queue.every(id => missed.includes(id))) return null;
+    first = { counts: Object.fromEntries(GROUP_RESULTS.map(result => [result, item.first.counts[result]])), missed };
+  }
+  const clean = { date: item.date, round: item.round, queue, answers: item.answers.slice(), first };
+  if (['wrong', 'close'].includes(clean.answers.at(-1)) && typeof item.lastInput === 'string') clean.lastInput = item.lastInput.slice(0, 350);
+  return clean;
 }
 
 function zhGroupMeaning(value) {
@@ -243,4 +236,4 @@ function classifyGroupAnswer(card, input, alternatives, userMeanings = []) {
     (key.split(' ').includes(value) || editDistance(value, key) <= Math.min(3, Math.max(1, Math.floor(key.length / 6)))))) ? 'close' : 'wrong';
 }
 
-if (typeof module === 'object' && module.exports) module.exports = { createGroupPractice, classifyGroupAnswer };
+if (typeof module === 'object' && module.exports) module.exports = { createGroupPractice, classifyGroupAnswer, cleanPracticeSession };
