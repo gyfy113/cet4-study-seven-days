@@ -159,6 +159,7 @@ input[type="file"] { font-size: .875rem; }
 
 .group-words { margin: 12px 0; }
 .group-words li { display: flex; gap: 12px; min-width: 0; border-top: 1px solid var(--color-hairline); border-radius: var(--radius); padding: 8px; overflow-wrap: anywhere; }
+.group-words li > div { flex: 1; min-width: 0; }
 .group-words li:hover { background: var(--color-hover-grey); }
 .group-words p { margin-top: 2px; }
 .group-item-index { flex: 0 0 2rem; color: var(--ink-muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
@@ -170,7 +171,7 @@ input[type="file"] { font-size: .875rem; }
 .group-feedback .answer-comparison { margin-top: 10px; }
 .answer-comparison dt { margin-bottom: 2px; font-size: .875rem; font-weight: 600; }
 .answer-comparison dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.group-feedback-miss .answer-attempt dt { color: var(--ink-error); }
+.group-feedback-miss .answer-attempt dt, .round-study-misses .answer-attempt dt { color: var(--ink-error); }
 .group-stats { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0; }
 .round-study { border-top: 1px solid var(--color-hairline); margin-top: 24px; padding-top: 16px; }
 .round-study h4 { font-size: .875rem; font-weight: 600; margin: 12px 0 0; }
@@ -322,7 +323,7 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
 
   function last(session) {
     const index = session.answers.length - 1;
-    return index >= 0 ? { card: byId.get(session.queue[index]), result: session.answers[index] } : null;
+    return index >= 0 ? { card: byId.get(session.queue[index]), result: session.answers[index], input: session.wrongAnswers?.[index] } : null;
   }
 
   function report(session) {
@@ -342,7 +343,10 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
   }
 
   function revise(session) {
-    if (session.answers.length) session.answers[session.answers.length - 1] = 'correct';
+    const index = session.answers.length - 1;
+    if (index < 0) return;
+    session.answers[index] = 'correct';
+    delete session.wrongAnswers?.[index];
   }
 
   function retry(session) {
@@ -352,7 +356,7 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
     session.round++;
     session.queue = shuffle(result.missed);
     session.answers = [];
-    delete session.lastInput;
+    delete session.wrongAnswers;
     return true;
   }
 
@@ -369,9 +373,8 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
     const card = current(session);
     if (!card || !input.trim()) return null;
     const result = classifyGroupAnswer(card, input, alternatives, userMeanings);
+    if (result === 'wrong' || result === 'close') (session.wrongAnswers ||= {})[session.answers.length] = input.trim();
     session.answers.push(result);
-    if (result === 'wrong' || result === 'close') session.lastInput = input.trim();
-    else delete session.lastInput;
     return result;
   }
 
@@ -422,7 +425,12 @@ function cleanPracticeSession(item, eligible, validDate) {
     first = { counts: Object.fromEntries(GROUP_RESULTS.map(result => [result, item.first.counts[result]])), missed };
   }
   const clean = { date: item.date, round: item.round, queue, answers: item.answers.slice(), first };
-  if (['wrong', 'close'].includes(clean.answers.at(-1)) && typeof item.lastInput === 'string') clean.lastInput = item.lastInput.slice(0, 350);
+  for (const [index, result] of clean.answers.entries()) {
+    if (result !== 'wrong' && result !== 'close') continue;
+    const legacyInput = index === clean.answers.length - 1 ? item.lastInput : undefined;
+    const savedInput = item.wrongAnswers?.[index] ?? legacyInput;
+    if (typeof savedInput === 'string' && savedInput.trim()) (clean.wrongAnswers ||= {})[index] = savedInput.slice(0, 350);
+  }
   return clean;
 }
 
@@ -652,24 +660,30 @@ function answerComparison(answer, attempt) {
   return `<dl class="answer-comparison">${yours}<div class="answer-reference"><dt>参考答案</dt><dd>${esc(answer)}</dd></div></dl>`;
 }
 
-function renderStudyList(cards) {
+function renderStudyList(cards, mistakes) {
   return `<ol class="group-words">${cards.map(card => {
     const word = card.kind === 'word';
+    const mistake = mistakes?.get(card.id);
+    const status = mistake?.result === 'skip' ? '本轮跳过' : mistake && !mistake.input ? '原作答未保存' : '';
+    const answer = mistake ? answerComparison(card.answer, mistake.input) : `<p lang="${word ? 'zh-CN' : 'en'}">${esc(card.answer)}</p>`;
     return `<li>${card.number ? `<span class="group-item-index">${card.number}</span>` : ''}<div>
       <strong lang="${word ? 'en' : 'zh-CN'}">${esc(card.prompt)}</strong>
-      <p lang="${word ? 'zh-CN' : 'en'}">${esc(card.answer)}</p></div></li>`;
+      ${status ? `<p class="meta">${status}</p>` : ''}${answer}</div></li>`;
   }).join('')}</ol>`;
 }
 
-function renderRoundStudyList(engine, missed, studyCards, reviewing) {
+function renderRoundStudyList(engine, active, missed, studyCards, reviewing) {
   const studyIds = new Set(studyCards.map(card => card.id));
   const missedIds = new Set(missed);
+  const mistakes = new Map(active.queue.map((id, index) => [id, {
+    result: active.answers[index], input: active.wrongAnswers?.[index],
+  }]));
   const priority = studyCards.filter(card => missedIds.has(card.id));
   priority.push(...engine.cardsFor(missed).filter(card => !studyIds.has(card.id)));
   const other = studyCards.filter(card => !missedIds.has(card.id));
   return `<section class="round-study" aria-labelledby="round-study-title">
     <h3 id="round-study-title">${reviewing ? '本次复习内容' : '今日所背内容'}</h3>
-    ${priority.length ? `<section class="round-study-misses" aria-label="本轮未答对"><h4>本轮未答对 · ${priority.length} 条</h4>${renderStudyList(priority)}</section>` : ''}
+    ${priority.length ? `<section class="round-study-misses" aria-label="本轮未答对"><h4>本轮未答对 · ${priority.length} 条</h4>${renderStudyList(priority, mistakes)}</section>` : ''}
     ${other.length ? `${priority.length ? `<h4>${reviewing ? '本次复习的其他内容' : '今日其他内容'}</h4>` : ''}${renderStudyList(other)}` : ''}
   </section>`;
 }
@@ -679,7 +693,7 @@ function renderPracticeRound(engine, active, label, names, { finish, studyCards,
   const last = engine.last(active);
   const header = `<div class="panel-head">${panelTitle(label, '✓')}<span class="tag">第 ${active.round} 轮</span></div>`;
   const feedback = last ? `<div class="group-feedback ${last.result === 'correct' ? 'group-feedback-correct' : 'group-feedback-miss'}" role="status"><strong>${esc(last.card.prompt)} · ${RESULT_LABELS[last.result]}</strong>
-    ${last.result === 'correct' ? '' : answerComparison(last.card.answer, active.lastInput)}
+    ${last.result === 'correct' ? '' : answerComparison(last.card.answer, last.input)}
     ${['wrong', 'close'].includes(last.result) ? '<button class="btn" type="button" data-action="group-correct" title="把刚才的正确同义表达加入本机判分">更正为答对</button>' : ''}</div>` : '';
   if (card) {
     const prefix = `${active.answers.length + 1}/${active.queue.length}：`;
@@ -700,7 +714,7 @@ function renderPracticeRound(engine, active, label, names, { finish, studyCards,
     ${roundReport(result, names, active.round === 1 ? '首轮结果' : `第 ${active.round} 轮补测结果`)}
     ${done ? `<div class="group-finish">${finish()}</div>` :
       `<div class="btn-group"><button class="btn primary" data-action="group-retry">开始第 ${active.round + 1} 轮补测（${result.missed.length} 道）</button></div>`}
-    ${renderRoundStudyList(engine, result.missed, studyCards, reviewing)}
+    ${renderRoundStudyList(engine, active, result.missed, studyCards, reviewing)}
     </section>`;
 }
 
@@ -781,10 +795,9 @@ function handleGroupAction(action) {
   if (action === 'group-correct' && ctx.active) {
     const last = groupPractice.last(ctx.active);
     if (!last || !['wrong','close'].includes(last.result)) return;
-    if (ctx.active.lastInput) {
+    if (last.input) {
       const previous = ctx.data.accepted[last.card.id] || [];
-      ctx.data.accepted[last.card.id] = [...new Set([ctx.active.lastInput, ...previous])].slice(0, 12);
-      delete ctx.active.lastInput;
+      ctx.data.accepted[last.card.id] = [...new Set([last.input, ...previous])].slice(0, 12);
     }
     groupPractice.revise(ctx.active);
     recordCardGrade(last.card, 'good', Math.min(7, Math.max(1, currentDay())), 0);
@@ -1811,7 +1824,7 @@ const CET_DERIVATIVE_LEVELS = {
 <script>
 'use strict';
 
-const DICTIONARY_VERSION = 'shortcut-1';
+const DICTIONARY_VERSION = 'reread-2';
 const SOURCE_SYLLABUS = 'https://cet.neea.edu.cn/res/Home/1704/55b02330ac17274664f06d9d3db8249d.pdf#page=20';
 const dictionaryShards = new Map();
 let lookup = null;
@@ -2110,8 +2123,7 @@ function handlePersonalAction(action) {
     const last = engine.last(active);
     if (!last || !['wrong', 'close'].includes(last.result)) return;
     const entry = book.entries[last.card.id];
-    if (active.lastInput) entry.accepted = [...new Set([active.lastInput, ...entry.accepted])].slice(0, 12);
-    delete active.lastInput;
+    if (last.input) entry.accepted = [...new Set([last.input, ...entry.accepted])].slice(0, 12);
     engine.revise(active);
     refreshGroup(true);
   }
@@ -2543,7 +2555,7 @@ function settingsView() {
       <p id="import-feedback" class="meta" role="status" hidden>正在读取进度文件…</p>
     </div></section>
     <section class="panel"><h2>离线使用</h2><p id="offline-status">${offlineText}</p>
-      ${location.protocol === 'file:' ? '' : '<div class="btn-group"><a class="btn" href="offline.html?v=shortcut-1" download="四级冲刺学习站-离线版.html">下载离线版</a></div>'}
+      ${location.protocol === 'file:' ? '' : '<div class="btn-group"><a class="btn" href="offline.html?v=reread-2" download="四级冲刺学习站-离线版.html">下载离线版</a></div>'}
     </section></div>`;
 }
 

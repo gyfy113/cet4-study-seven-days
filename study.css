@@ -150,6 +150,7 @@ input[type="file"] { font-size: .875rem; }
 
 .group-words { margin: 12px 0; }
 .group-words li { display: flex; gap: 12px; min-width: 0; border-top: 1px solid var(--color-hairline); border-radius: var(--radius); padding: 8px; overflow-wrap: anywhere; }
+.group-words li > div { flex: 1; min-width: 0; }
 .group-words li:hover { background: var(--color-hover-grey); }
 .group-words p { margin-top: 2px; }
 .group-item-index { flex: 0 0 2rem; color: var(--ink-muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
@@ -161,7 +162,7 @@ input[type="file"] { font-size: .875rem; }
 .group-feedback .answer-comparison { margin-top: 10px; }
 .answer-comparison dt { margin-bottom: 2px; font-size: .875rem; font-weight: 600; }
 .answer-comparison dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.group-feedback-miss .answer-attempt dt { color: var(--ink-error); }
+.group-feedback-miss .answer-attempt dt, .round-study-misses .answer-attempt dt { color: var(--ink-error); }
 .group-stats { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0; }
 .round-study { border-top: 1px solid var(--color-hairline); margin-top: 24px; padding-top: 16px; }
 .round-study h4 { font-size: .875rem; font-weight: 600; margin: 12px 0 0; }

@@ -69,7 +69,7 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
 
   function last(session) {
     const index = session.answers.length - 1;
-    return index >= 0 ? { card: byId.get(session.queue[index]), result: session.answers[index] } : null;
+    return index >= 0 ? { card: byId.get(session.queue[index]), result: session.answers[index], input: session.wrongAnswers?.[index] } : null;
   }
 
   function report(session) {
@@ -89,7 +89,10 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
   }
 
   function revise(session) {
-    if (session.answers.length) session.answers[session.answers.length - 1] = 'correct';
+    const index = session.answers.length - 1;
+    if (index < 0) return;
+    session.answers[index] = 'correct';
+    delete session.wrongAnswers?.[index];
   }
 
   function retry(session) {
@@ -99,7 +102,7 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
     session.round++;
     session.queue = shuffle(result.missed);
     session.answers = [];
-    delete session.lastInput;
+    delete session.wrongAnswers;
     return true;
   }
 
@@ -116,9 +119,8 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
     const card = current(session);
     if (!card || !input.trim()) return null;
     const result = classifyGroupAnswer(card, input, alternatives, userMeanings);
+    if (result === 'wrong' || result === 'close') (session.wrongAnswers ||= {})[session.answers.length] = input.trim();
     session.answers.push(result);
-    if (result === 'wrong' || result === 'close') session.lastInput = input.trim();
-    else delete session.lastInput;
     return result;
   }
 
@@ -169,7 +171,12 @@ function cleanPracticeSession(item, eligible, validDate) {
     first = { counts: Object.fromEntries(GROUP_RESULTS.map(result => [result, item.first.counts[result]])), missed };
   }
   const clean = { date: item.date, round: item.round, queue, answers: item.answers.slice(), first };
-  if (['wrong', 'close'].includes(clean.answers.at(-1)) && typeof item.lastInput === 'string') clean.lastInput = item.lastInput.slice(0, 350);
+  for (const [index, result] of clean.answers.entries()) {
+    if (result !== 'wrong' && result !== 'close') continue;
+    const legacyInput = index === clean.answers.length - 1 ? item.lastInput : undefined;
+    const savedInput = item.wrongAnswers?.[index] ?? legacyInput;
+    if (typeof savedInput === 'string' && savedInput.trim()) (clean.wrongAnswers ||= {})[index] = savedInput.slice(0, 350);
+  }
   return clean;
 }
 

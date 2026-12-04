@@ -1,7 +1,7 @@
 'use strict';
 
 const PREFIX = 'cet4-study-';
-const REVISION = 'shortcut-1';
+const REVISION = 'reread-2';
 const CACHE = `${PREFIX}20261203-${REVISION}`;
 const FILES = ['index.html', 'study.css', 'content.js', 'group-practice.js', 'group-answers.js', 'group-view.js', 'cet-levels.js', 'words.js', 'study.js'];
 const localFiles = new Set(FILES.map(path => new URL(path, self.location.href).href));
