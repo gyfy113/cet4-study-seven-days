@@ -69,13 +69,15 @@ function renderGroupRound(ctx) {
   const label = ctx.review ? `复习 ${ctx.date}` : `第 ${ctx.studyDay} 天 · ${GROUP_LABELS[ctx.kind]}`;
   const next = ctx.group && ctx.batches[ctx.batches.indexOf(ctx.group) + 1];
   const names = ids => groupNames(ids, ctx.kind);
-  return renderPracticeRound(groupPractice, ctx.active, label, names, () => `
+  const studyCards = ctx.review ? groupPractice.cardsFor(groupPractice.daily(ctx.kind, ctx.data, ctx.date)) : ctx.group.cards;
+  const finish = () => `
     <h3>${ctx.review ? '复习完成' : '本组完成'}</h3>
     ${ctx.review ? '' : `<p>本组新内容首次未答对：${esc(names(groupPractice.firstMisses(ctx.kind, ctx.active)))}</p>`}
     ${practiceCopyField(progressText(ctx))}
     <div class="btn-group"><button class="btn" data-action="group-copy">复制进度记录</button>
       ${!ctx.review && next ? `<a class="btn primary" href="${groupLink(ctx.kind, ctx.studyDay, next.number)}">开始下一组</a>` : ''}
-      <a class="btn" href="#settings">导出完整进度</a></div>`);
+      <a class="btn" href="#settings">导出完整进度</a></div>`;
+  return renderPracticeRound(groupPractice, ctx.active, label, names, { finish, studyCards, reviewing: ctx.review });
 }
 
 function practiceCopyField(value) {
@@ -87,7 +89,29 @@ function answerComparison(answer, attempt) {
   return `<dl class="answer-comparison">${yours}<div class="answer-reference"><dt>参考答案</dt><dd>${esc(answer)}</dd></div></dl>`;
 }
 
-function renderPracticeRound(engine, active, label, names, finish) {
+function renderStudyList(cards) {
+  return `<ol class="group-words">${cards.map(card => {
+    const word = card.kind === 'word';
+    return `<li>${card.number ? `<span class="group-item-index">${card.number}</span>` : ''}<div>
+      <strong lang="${word ? 'en' : 'zh-CN'}">${esc(card.prompt)}</strong>
+      <p lang="${word ? 'zh-CN' : 'en'}">${esc(card.answer)}</p></div></li>`;
+  }).join('')}</ol>`;
+}
+
+function renderRoundStudyList(engine, missed, studyCards, reviewing) {
+  const studyIds = new Set(studyCards.map(card => card.id));
+  const missedIds = new Set(missed);
+  const priority = studyCards.filter(card => missedIds.has(card.id));
+  priority.push(...engine.cardsFor(missed).filter(card => !studyIds.has(card.id)));
+  const other = studyCards.filter(card => !missedIds.has(card.id));
+  return `<section class="round-study" aria-labelledby="round-study-title">
+    <h3 id="round-study-title">${reviewing ? '本次复习内容' : '今日所背内容'}</h3>
+    ${priority.length ? `<section class="round-study-misses" aria-label="本轮未答对"><h4>本轮未答对 · ${priority.length} 条</h4>${renderStudyList(priority)}</section>` : ''}
+    ${other.length ? `${priority.length ? `<h4>${reviewing ? '本次复习的其他内容' : '今日其他内容'}</h4>` : ''}${renderStudyList(other)}` : ''}
+  </section>`;
+}
+
+function renderPracticeRound(engine, active, label, names, { finish, studyCards, reviewing }) {
   const card = engine.current(active);
   const last = engine.last(active);
   const header = `<div class="panel-head">${panelTitle(label, '✓')}<span class="tag">第 ${active.round} 轮</span></div>`;
@@ -113,6 +137,7 @@ function renderPracticeRound(engine, active, label, names, finish) {
     ${roundReport(result, names, active.round === 1 ? '首轮结果' : `第 ${active.round} 轮补测结果`)}
     ${done ? `<div class="group-finish">${finish()}</div>` :
       `<div class="btn-group"><button class="btn primary" data-action="group-retry">开始第 ${active.round + 1} 轮补测（${result.missed.length} 道）</button></div>`}
+    ${renderRoundStudyList(engine, result.missed, studyCards, reviewing)}
     </section>`;
 }
 
@@ -121,7 +146,7 @@ function renderGroupLesson(ctx) {
   const { cards } = ctx.group;
   return `<section class="panel group-panel"><div class="panel-head">${panelTitle(GROUP_LABELS[ctx.kind], 'Aa')}<span class="tag">${cards.length} 条</span></div>
     <p>按当天计划看中文和英文。检测时填写英文。${ctx.kind === 'template' ? '句式里的省略处可用省略号或填入示例。' : ''}</p>
-    <ol class="group-words">${cards.map(card => `<li><span class="group-item-index">${card.number}</span><div><strong>${esc(card.prompt)}</strong><p>${esc(card.answer)}</p></div></li>`).join('')}</ol>
+    ${renderStudyList(cards)}
     <div class="btn-group"><button class="btn primary" data-action="group-start">学完了，开始检测</button></div></section>`;
 }
 

@@ -172,6 +172,10 @@ input[type="file"] { font-size: .875rem; }
 .answer-comparison dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .group-feedback-miss .answer-attempt dt { color: var(--ink-error); }
 .group-stats { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0; }
+.round-study { border-top: 1px solid var(--color-hairline); margin-top: 24px; padding-top: 16px; }
+.round-study h4 { font-size: .875rem; font-weight: 600; margin: 12px 0 0; }
+.round-study-misses h4 { color: var(--ink-error); }
+.round-study-misses .group-words li { background: var(--color-paper); }
 
 .study-dialog { width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--color-hairline); border-radius: var(--radius); background: white; color: var(--color-ink); box-shadow: 0 8px 24px rgb(15 15 15 / 12%); }
 .study-dialog::backdrop { background: rgb(15 15 15 / 28%); }
@@ -278,6 +282,10 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
 
   function dayGroups(kind, date) {
     return batches[kind].filter(group => group.day === date);
+  }
+
+  function cardsFor(ids) {
+    return [...new Set(ids)].map(id => byId.get(id)).filter(Boolean);
   }
 
   function distinct(ids) {
@@ -395,7 +403,7 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
     return data;
   }
 
-  return { groups, words, dayGroups, start, startGroup, current, last, report, firstReport, firstMisses, revise, retry, finished, daily, answer, cleanRecord };
+  return { groups, words, dayGroups, cardsFor, start, startGroup, current, last, report, firstReport, firstMisses, revise, retry, finished, daily, answer, cleanRecord };
 }
 
 function cleanPracticeSession(item, eligible, validDate) {
@@ -624,13 +632,15 @@ function renderGroupRound(ctx) {
   const label = ctx.review ? `复习 ${ctx.date}` : `第 ${ctx.studyDay} 天 · ${GROUP_LABELS[ctx.kind]}`;
   const next = ctx.group && ctx.batches[ctx.batches.indexOf(ctx.group) + 1];
   const names = ids => groupNames(ids, ctx.kind);
-  return renderPracticeRound(groupPractice, ctx.active, label, names, () => `
+  const studyCards = ctx.review ? groupPractice.cardsFor(groupPractice.daily(ctx.kind, ctx.data, ctx.date)) : ctx.group.cards;
+  const finish = () => `
     <h3>${ctx.review ? '复习完成' : '本组完成'}</h3>
     ${ctx.review ? '' : `<p>本组新内容首次未答对：${esc(names(groupPractice.firstMisses(ctx.kind, ctx.active)))}</p>`}
     ${practiceCopyField(progressText(ctx))}
     <div class="btn-group"><button class="btn" data-action="group-copy">复制进度记录</button>
       ${!ctx.review && next ? `<a class="btn primary" href="${groupLink(ctx.kind, ctx.studyDay, next.number)}">开始下一组</a>` : ''}
-      <a class="btn" href="#settings">导出完整进度</a></div>`);
+      <a class="btn" href="#settings">导出完整进度</a></div>`;
+  return renderPracticeRound(groupPractice, ctx.active, label, names, { finish, studyCards, reviewing: ctx.review });
 }
 
 function practiceCopyField(value) {
@@ -642,7 +652,29 @@ function answerComparison(answer, attempt) {
   return `<dl class="answer-comparison">${yours}<div class="answer-reference"><dt>参考答案</dt><dd>${esc(answer)}</dd></div></dl>`;
 }
 
-function renderPracticeRound(engine, active, label, names, finish) {
+function renderStudyList(cards) {
+  return `<ol class="group-words">${cards.map(card => {
+    const word = card.kind === 'word';
+    return `<li>${card.number ? `<span class="group-item-index">${card.number}</span>` : ''}<div>
+      <strong lang="${word ? 'en' : 'zh-CN'}">${esc(card.prompt)}</strong>
+      <p lang="${word ? 'zh-CN' : 'en'}">${esc(card.answer)}</p></div></li>`;
+  }).join('')}</ol>`;
+}
+
+function renderRoundStudyList(engine, missed, studyCards, reviewing) {
+  const studyIds = new Set(studyCards.map(card => card.id));
+  const missedIds = new Set(missed);
+  const priority = studyCards.filter(card => missedIds.has(card.id));
+  priority.push(...engine.cardsFor(missed).filter(card => !studyIds.has(card.id)));
+  const other = studyCards.filter(card => !missedIds.has(card.id));
+  return `<section class="round-study" aria-labelledby="round-study-title">
+    <h3 id="round-study-title">${reviewing ? '本次复习内容' : '今日所背内容'}</h3>
+    ${priority.length ? `<section class="round-study-misses" aria-label="本轮未答对"><h4>本轮未答对 · ${priority.length} 条</h4>${renderStudyList(priority)}</section>` : ''}
+    ${other.length ? `${priority.length ? `<h4>${reviewing ? '本次复习的其他内容' : '今日其他内容'}</h4>` : ''}${renderStudyList(other)}` : ''}
+  </section>`;
+}
+
+function renderPracticeRound(engine, active, label, names, { finish, studyCards, reviewing }) {
   const card = engine.current(active);
   const last = engine.last(active);
   const header = `<div class="panel-head">${panelTitle(label, '✓')}<span class="tag">第 ${active.round} 轮</span></div>`;
@@ -668,6 +700,7 @@ function renderPracticeRound(engine, active, label, names, finish) {
     ${roundReport(result, names, active.round === 1 ? '首轮结果' : `第 ${active.round} 轮补测结果`)}
     ${done ? `<div class="group-finish">${finish()}</div>` :
       `<div class="btn-group"><button class="btn primary" data-action="group-retry">开始第 ${active.round + 1} 轮补测（${result.missed.length} 道）</button></div>`}
+    ${renderRoundStudyList(engine, result.missed, studyCards, reviewing)}
     </section>`;
 }
 
@@ -676,7 +709,7 @@ function renderGroupLesson(ctx) {
   const { cards } = ctx.group;
   return `<section class="panel group-panel"><div class="panel-head">${panelTitle(GROUP_LABELS[ctx.kind], 'Aa')}<span class="tag">${cards.length} 条</span></div>
     <p>按当天计划看中文和英文。检测时填写英文。${ctx.kind === 'template' ? '句式里的省略处可用省略号或填入示例。' : ''}</p>
-    <ol class="group-words">${cards.map(card => `<li><span class="group-item-index">${card.number}</span><div><strong>${esc(card.prompt)}</strong><p>${esc(card.answer)}</p></div></li>`).join('')}</ol>
+    ${renderStudyList(cards)}
     <div class="btn-group"><button class="btn primary" data-action="group-start">学完了，开始检测</button></div></section>`;
 }
 
@@ -1778,7 +1811,7 @@ const CET_DERIVATIVE_LEVELS = {
 <script>
 'use strict';
 
-const DICTIONARY_VERSION = 'quote-1';
+const DICTIONARY_VERSION = 'reread-1';
 const SOURCE_SYLLABUS = 'https://cet.neea.edu.cn/res/Home/1704/55b02330ac17274664f06d9d3db8249d.pdf#page=20';
 const dictionaryShards = new Map();
 let lookup = null;
@@ -2025,15 +2058,17 @@ function personalPracticeView() {
   const caption = review ? `复习 ${date} 首次没有答对的词。` : '先看待测词和释义，再随机检测，一次一题。';
   const names = ids => ids.join('、') || '无';
   const label = review ? `复习 ${date}` : `${date} · 第 ${rounds.length} 组`;
-  const group = active ? renderPracticeRound(engine, active, label, names, () => {
+  const finish = () => {
     const first = engine.firstReport(active).missed;
     return `<h3>${review ? '复习完成' : '本组完成'}</h3>
       ${practiceCopyField(`四级冲刺｜${label}｜${active.round} 轮\n首次未答对：${names(first)}`)}
       <div class="btn-group"><button class="btn" data-action="group-copy">复制进度记录</button><a class="btn" href="#words">返回生词本</a></div>`;
-  }) : '';
+  };
+  const studyCards = engine.cardsFor(review ? pending : rounds.flatMap(item => item.initial));
+  const group = active ? renderPracticeRound(engine, active, label, names, { finish, studyCards, reviewing: review }) : '';
   const lesson = (!active || engine.finished(active)) && pending.length ? `<section class="panel">
     <div class="panel-head"><h2>${review ? '待复习' : '待检测的生词'}</h2><span class="tag">${pending.length} 个</span></div>
-    ${review ? '' : `<ol class="group-words">${pending.map(id => `<li><div><strong lang="en">${esc(id)}</strong><p>${esc(book.entries[id].answer)}</p></div></li>`).join('')}</ol>`}
+    ${review ? '' : renderStudyList(engine.cardsFor(pending))}
     <div class="btn-group"><button class="btn primary" data-action="group-start">${review ? '开始复习' : '学完了，开始检测'}</button></div>
   </section>` : '';
   return `${heading(title, caption, '<a class="btn" href="#words">返回生词本</a>')}
@@ -2508,7 +2543,7 @@ function settingsView() {
       <p id="import-feedback" class="meta" role="status" hidden>正在读取进度文件…</p>
     </div></section>
     <section class="panel"><h2>离线使用</h2><p id="offline-status">${offlineText}</p>
-      ${location.protocol === 'file:' ? '' : '<div class="btn-group"><a class="btn" href="offline.html?v=quote-1" download="四级冲刺学习站-离线版.html">下载离线版</a></div>'}
+      ${location.protocol === 'file:' ? '' : '<div class="btn-group"><a class="btn" href="offline.html?v=reread-1" download="四级冲刺学习站-离线版.html">下载离线版</a></div>'}
     </section></div>`;
 }
 

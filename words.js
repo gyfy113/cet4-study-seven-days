@@ -1,6 +1,6 @@
 'use strict';
 
-const DICTIONARY_VERSION = 'quote-1';
+const DICTIONARY_VERSION = 'reread-1';
 const SOURCE_SYLLABUS = 'https://cet.neea.edu.cn/res/Home/1704/55b02330ac17274664f06d9d3db8249d.pdf#page=20';
 const dictionaryShards = new Map();
 let lookup = null;
@@ -247,15 +247,17 @@ function personalPracticeView() {
   const caption = review ? `复习 ${date} 首次没有答对的词。` : '先看待测词和释义，再随机检测，一次一题。';
   const names = ids => ids.join('、') || '无';
   const label = review ? `复习 ${date}` : `${date} · 第 ${rounds.length} 组`;
-  const group = active ? renderPracticeRound(engine, active, label, names, () => {
+  const finish = () => {
     const first = engine.firstReport(active).missed;
     return `<h3>${review ? '复习完成' : '本组完成'}</h3>
       ${practiceCopyField(`四级冲刺｜${label}｜${active.round} 轮\n首次未答对：${names(first)}`)}
       <div class="btn-group"><button class="btn" data-action="group-copy">复制进度记录</button><a class="btn" href="#words">返回生词本</a></div>`;
-  }) : '';
+  };
+  const studyCards = engine.cardsFor(review ? pending : rounds.flatMap(item => item.initial));
+  const group = active ? renderPracticeRound(engine, active, label, names, { finish, studyCards, reviewing: review }) : '';
   const lesson = (!active || engine.finished(active)) && pending.length ? `<section class="panel">
     <div class="panel-head"><h2>${review ? '待复习' : '待检测的生词'}</h2><span class="tag">${pending.length} 个</span></div>
-    ${review ? '' : `<ol class="group-words">${pending.map(id => `<li><div><strong lang="en">${esc(id)}</strong><p>${esc(book.entries[id].answer)}</p></div></li>`).join('')}</ol>`}
+    ${review ? '' : renderStudyList(engine.cardsFor(pending))}
     <div class="btn-group"><button class="btn primary" data-action="group-start">${review ? '开始复习' : '学完了，开始检测'}</button></div>
   </section>` : '';
   return `${heading(title, caption, '<a class="btn" href="#words">返回生词本</a>')}

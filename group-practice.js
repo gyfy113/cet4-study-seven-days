@@ -31,6 +31,10 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
     return batches[kind].filter(group => group.day === date);
   }
 
+  function cardsFor(ids) {
+    return [...new Set(ids)].map(id => byId.get(id)).filter(Boolean);
+  }
+
   function distinct(ids) {
     const seen = new Set();
     return ids.filter(id => {
@@ -146,7 +150,7 @@ function createGroupPractice(cards, alternatives = {}, random = Math.random) {
     return data;
   }
 
-  return { groups, words, dayGroups, start, startGroup, current, last, report, firstReport, firstMisses, revise, retry, finished, daily, answer, cleanRecord };
+  return { groups, words, dayGroups, cardsFor, start, startGroup, current, last, report, firstReport, firstMisses, revise, retry, finished, daily, answer, cleanRecord };
 }
 
 function cleanPracticeSession(item, eligible, validDate) {

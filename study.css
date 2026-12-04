@@ -163,6 +163,10 @@ input[type="file"] { font-size: .875rem; }
 .answer-comparison dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .group-feedback-miss .answer-attempt dt { color: var(--ink-error); }
 .group-stats { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0; }
+.round-study { border-top: 1px solid var(--color-hairline); margin-top: 24px; padding-top: 16px; }
+.round-study h4 { font-size: .875rem; font-weight: 600; margin: 12px 0 0; }
+.round-study-misses h4 { color: var(--ink-error); }
+.round-study-misses .group-words li { background: var(--color-paper); }
 
 .study-dialog { width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--color-hairline); border-radius: var(--radius); background: white; color: var(--color-ink); box-shadow: 0 8px 24px rgb(15 15 15 / 12%); }
 .study-dialog::backdrop { background: rgb(15 15 15 / 28%); }
