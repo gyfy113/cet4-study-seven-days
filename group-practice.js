@@ -1,7 +1,7 @@
 'use strict';
 
-const GROUP_DAILY = { term: 20, template: 3 };
-const GROUP_KINDS = ['term', 'template'];
+const GROUP_DAILY = { term: 20, template: 3, quote: 4 };
+const GROUP_KINDS = Object.keys(GROUP_DAILY);
 const GROUP_RESULTS = ['correct', 'wrong', 'close', 'skip'];
 
 function createGroupPractice(cards, alternatives = {}, random = Math.random) {
@@ -222,10 +222,11 @@ function classifyGroupAnswer(card, input, alternatives, userMeanings = []) {
       (meaning.includes(item) || editDistance(item, meaning) <= (meaning.length >= 5 ? 2 : 1)))) ? 'close' : 'wrong';
   }
   const template = card.kind === 'template';
-  const typed = (template ? [input] : list(input)).map(value => enGroupMeaning(value, template)).filter(Boolean);
-  const known = [card.answer, ...extra].map(value => enGroupMeaning(value, template));
+  const sentence = template || card.kind === 'quote';
+  const typed = (sentence ? [input] : list(input)).map(value => enGroupMeaning(value, sentence)).filter(Boolean);
+  const known = [card.answer, ...extra].map(value => enGroupMeaning(value, sentence));
   if (typed.some(value => known.some(key => template ? templateMatch(value, key) : value === key))) return 'correct';
-  if (template) {
+  if (sentence) {
     const tokens = new Set((typed[0] || '').split(' '));
     return known.some(key => {
       const fixed = key.split(' ').filter(token => token !== '@');

@@ -1,6 +1,6 @@
 'use strict';
 
-const GROUP_LABELS = { term: '翻译热词', template: '写作句式' };
+const GROUP_LABELS = { term: '翻译热词', template: '写作句式', quote: '写作金句' };
 const RESULT_LABELS = { correct: '答对', wrong: '答错', close: '意思接近', skip: '跳过' };
 
 function groupLink(kind, studyDay = day, number) {
@@ -32,7 +32,7 @@ function groupTabs(ctx) {
   return `<div class="tabs group-tabs" aria-label="练习类别">${Object.entries(GROUP_LABELS).map(([kind, label]) =>
     `<a class="btn" href="${ctx.review ? `#groups/${kind}/review` : groupLink(kind, selectedDay)}" ${ctx.kind === kind ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</div>
     <div class="tabs group-tabs" aria-label="练习方式"><a class="btn" href="${groupLink(ctx.kind, selectedDay)}" ${ctx.review ? '' : 'aria-current="page"'}>分组学习</a>
-    <a class="btn" href="#groups/${ctx.kind}/review" ${ctx.review ? 'aria-current="page"' : ''}>复习昨天的词</a></div>`;
+    <a class="btn" href="#groups/${ctx.kind}/review" ${ctx.review ? 'aria-current="page"' : ''}>复习昨天的${GROUP_LABELS[ctx.kind]}</a></div>`;
 }
 
 function groupDayTabs(ctx) {
@@ -82,11 +82,17 @@ function practiceCopyField(value) {
   return `<label class="form-label">可复制的进度记录<textarea id="group-progress-copy" rows="4" readonly>${esc(value)}</textarea></label>`;
 }
 
+function answerComparison(answer, attempt) {
+  const yours = attempt ? `<div class="answer-attempt"><dt>你的作答</dt><dd>${esc(attempt)}</dd></div>` : '';
+  return `<dl class="answer-comparison">${yours}<div class="answer-reference"><dt>参考答案</dt><dd>${esc(answer)}</dd></div></dl>`;
+}
+
 function renderPracticeRound(engine, active, label, names, finish) {
   const card = engine.current(active);
   const last = engine.last(active);
   const header = `<div class="panel-head">${panelTitle(label, '✓')}<span class="tag">第 ${active.round} 轮</span></div>`;
-  const feedback = last ? `<div class="group-feedback ${last.result === 'correct' ? 'group-feedback-correct' : 'group-feedback-miss'}" role="status"><strong>${esc(last.card.prompt)} · ${RESULT_LABELS[last.result]}</strong>${last.result === 'correct' ? '' : `<p>参考释义：${esc(last.card.answer)}</p>`}
+  const feedback = last ? `<div class="group-feedback ${last.result === 'correct' ? 'group-feedback-correct' : 'group-feedback-miss'}" role="status"><strong>${esc(last.card.prompt)} · ${RESULT_LABELS[last.result]}</strong>
+    ${last.result === 'correct' ? '' : answerComparison(last.card.answer, active.lastInput)}
     ${['wrong', 'close'].includes(last.result) ? '<button class="btn" type="button" data-action="group-correct" title="把刚才的正确同义表达加入本机判分">更正为答对</button>' : ''}</div>` : '';
   if (card) {
     const prefix = `${active.answers.length + 1}/${active.queue.length}：`;
@@ -111,7 +117,7 @@ function renderPracticeRound(engine, active, label, names, finish) {
 }
 
 function renderGroupLesson(ctx) {
-  if (!ctx.group) return `<section class="panel"><h2>第 ${ctx.studyDay} 天</h2><p>今天安排复习和抽测。</p><div class="btn-group"><a class="btn primary" href="#groups/${ctx.kind}/review">复习昨天的词</a></div></section>`;
+  if (!ctx.group) return `<section class="panel"><h2>第 ${ctx.studyDay} 天</h2><p>今天安排复习和抽测。也可以选择前面的日期，回看当天学过的内容。</p><div class="btn-group"><a class="btn primary" href="#groups/${ctx.kind}/review">复习昨天的${GROUP_LABELS[ctx.kind]}</a></div></section>`;
   const { cards } = ctx.group;
   return `<section class="panel group-panel"><div class="panel-head">${panelTitle(GROUP_LABELS[ctx.kind], 'Aa')}<span class="tag">${cards.length} 条</span></div>
     <p>按当天计划看中文和英文。检测时填写英文。${ctx.kind === 'template' ? '句式里的省略处可用省略号或填入示例。' : ''}</p>

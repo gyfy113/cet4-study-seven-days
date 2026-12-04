@@ -157,6 +157,11 @@ input[type="file"] { font-size: .875rem; }
 .group-answer-form [name="answer"], .group-finish .form-label { margin-top: 8px; }
 .group-feedback, .group-report { margin-top: 12px; }
 .group-feedback .btn { margin-top: 4px; }
+.answer-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; margin: 4px 0 0; }
+.group-feedback .answer-comparison { margin-top: 10px; }
+.answer-comparison dt { margin-bottom: 2px; font-size: .875rem; font-weight: 600; }
+.answer-comparison dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.group-feedback-miss .answer-attempt dt { color: var(--ink-error); }
 .group-stats { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0; }
 
 .study-dialog { width: min(560px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 0; border: 1px solid var(--color-hairline); border-radius: var(--radius); background: white; color: var(--color-ink); box-shadow: 0 8px 24px rgb(15 15 15 / 12%); }

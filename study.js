@@ -13,6 +13,8 @@ const PLANS = [
 const KINDS = { term: '翻译热词', template: '写作句式', quote: '写作金句' };
 const MARKS = { good: '记得', unsure: '模糊', wrong: '忘了' };
 const MODE_NAMES = { new: '学习新卡', review: '到期复习', quiz: '今日检测', card: '卡片练习' };
+const quizSizes = date => date === 7 ? { term: 20, template: 6, quote: 4 } : { term: 5, template: 1, quote: 1 };
+const quizSize = date => Object.values(quizSizes(date)).reduce((sum, count) => sum + count, 0);
 const CARDS = Array.isArray(window.STUDY_CARDS) ? window.STUDY_CARDS : [];
 const BY_ID = new Map(CARDS.map(card => [card.id, card]));
 const groupPractice = typeof createGroupPractice === 'function' ? createGroupPractice(CARDS, window.GROUP_ANSWERS) : null;
@@ -125,8 +127,7 @@ function save() {
 }
 
 function dayFor(card) {
-  const size = { ...GROUP_DAILY, quote: 4 }[card.kind];
-  return Math.min(7, Math.ceil(card.number / size));
+  return Math.min(7, Math.ceil(card.number / GROUP_DAILY[card.kind]));
 }
 
 function newCards(date = day) {
@@ -292,13 +293,12 @@ function todayPage() {
   const missed = firstPersonalMisses(shiftDate(today, -1), personalPractice()).length;
   const dailyKinds = Object.entries(KINDS).map(([kind, label]) => {
     const chosen = CARDS.filter(card => card.kind === kind && dayFor(card) === day);
-    if (!chosen.length) return '';
+    if (!chosen.length) return kind === 'quote' ? `<div class="section-row"><h3>${label}</h3><a class="btn" href="${groupLink(kind)}">复习与检测</a></div>` : '';
     const newCount = chosen.filter(card => !state.cards[card.id]).length;
     const detail = kind === 'template' ? `${chosen[0].group} · ${chosen.length} 句` :
       `${chosen.length} ${kind === 'term' ? '条' : '句'}`;
-    const action = kind === 'quote' ? `<button class="btn" data-action="start" data-mode="new" data-kind="${kind}" ${newCount ? '' : 'disabled'}>${newCount ? '学卡片' : '学完'}</button>` :
-      `<a class="btn" href="${groupLink(kind)}">学习与检测</a>`;
-    return `<div class="section-row"><div><h3>${label}</h3><p>${detail} · 已学 ${chosen.length - newCount}</p></div>${action}</div>`;
+    return `<div class="section-row"><div><h3>${label}</h3><p>${detail} · 已学 ${chosen.length - newCount}</p></div>
+      <a class="btn" href="${groupLink(kind)}">学习与检测</a></div>`;
   }).join('');
   return `${heading('今日计划', '', `<span class="countdown">${countdown}</span>`)}
     ${dayTabs()}
@@ -311,7 +311,7 @@ function todayPage() {
     </section>
     <div class="stack plan-sections">
       ${exerciseFields()}
-      <section class="panel"><h2>翻译与写作</h2>${dailyKinds || '<p>做一次翻译和写作综合检测。</p>'}
+      <section class="panel"><h2>翻译与写作</h2>${dailyKinds}
         <div class="btn-group">
           <button class="btn" data-action="start" data-mode="review" ${due.length ? '' : 'disabled'}>到期复习（${due.length}）</button>
           <button class="btn" data-action="start" data-mode="quiz">${quiz.done ? '再测一次' : quiz.completed ? '继续综合检测' : '综合检测'}</button>
@@ -337,7 +337,7 @@ function renderLibraryList() {
 
 function libraryView() {
   const kinds = Object.keys(KINDS);
-  return `${heading('翻译与写作', '复习翻译热词、写作句式和金句。', `<a class="btn" href="${groupLink(libraryKind === 'quote' ? 'template' : libraryKind)}">按日学习</a>`)}
+  return `${heading('翻译与写作', '复习翻译热词、写作句式和金句。', `<a class="btn" href="${groupLink(libraryKind)}">按日学习与检测</a>`)}
     <div class="summary-grid">${kinds.map(kind => `<div class="panel"><strong>${CARDS.filter(card => card.kind === kind).length}</strong><p>${KINDS[kind]}</p></div>`).join('')}</div>
     <section class="panel"><div class="tabs" aria-label="卡片分类">${kinds.map(kind => `<button class="btn" data-action="library-kind" data-kind="${kind}" aria-pressed="${libraryKind === kind}">${KINDS[kind]}</button>`).join('')}</div>
       <div class="search-row"><input class="field" id="library-search" type="search" aria-label="搜索中英文" placeholder="搜索英文或中文" maxlength="150" value="${esc(query)}"><button class="btn" data-action="clear-search">清空</button></div>
@@ -353,7 +353,7 @@ function reviewView() {
     <div class="stack"><section class="panel"><div class="panel-head">${panelTitle(`第 ${day} 天到期复习`, '↺')}<span class="tag">${due.length} 张</span></div>
       <ul class="data-list">${Object.entries(KINDS).map(([kind, label]) => `<li><span>${label}</span><strong>${due.filter(card => card.kind === kind).length}</strong></li>`).join('')}</ul>
       <div class="btn-group"><button class="btn primary" data-action="start" data-mode="review" ${due.length ? '' : 'disabled'}>复习到期卡片</button></div>
-    </section><section class="panel"><div class="panel-head">${panelTitle(`第 ${day} 天检测`, '✓')}<span class="tag">${quiz.completed} / ${quiz.total || (day === 7 ? 26 : 6)} 张</span></div>
+    </section><section class="panel"><div class="panel-head">${panelTitle(`第 ${day} 天检测`, '✓')}<span class="tag">${quiz.completed} / ${quiz.total || quizSize(day)} 张</span></div>
       <p>${day === 7 ? '全范围抽测，优先抽反复答错的卡片。' : '会抽当天的新内容和以前学过的卡片，先作答再翻答案。'}</p>
       <div class="btn-group"><button class="btn primary" data-action="start" data-mode="quiz">${quiz.done ? '再测一次' : '开始或继续检测'}</button></div>
     </section><section class="panel"><div class="panel-head"><h2>易错卡片</h2><span class="tag pending">${weak.length} 张</span></div>
@@ -397,7 +397,7 @@ function settingsView() {
       <p id="import-feedback" class="meta" role="status" hidden>正在读取进度文件…</p>
     </div></section>
     <section class="panel"><h2>离线使用</h2><p id="offline-status">${offlineText}</p>
-      ${location.protocol === 'file:' ? '' : '<div class="btn-group"><a class="btn" href="offline.html?v=words-3" download="四级冲刺学习站-离线版.html">下载离线版</a></div>'}
+      ${location.protocol === 'file:' ? '' : '<div class="btn-group"><a class="btn" href="offline.html?v=quote-1" download="四级冲刺学习站-离线版.html">下载离线版</a></div>'}
     </section></div>`;
 }
 
@@ -449,8 +449,7 @@ function buildQuiz() {
   const previous = getRecord(day).quiz;
   if (previous?.ids.length && previous.index < previous.ids.length) return previous;
   const eligible = CARDS.filter(card => dayFor(card) <= day);
-  const sampleSizes = day === 7 ? { term: 20, template: 6 } : { term: 5, template: 1 };
-  const ids = Object.entries(sampleSizes).flatMap(([kind, cap]) => {
+  const ids = Object.entries(quizSizes(day)).flatMap(([kind, cap]) => {
     const category = eligible.filter(card => card.kind === kind);
     if (kind === 'template' && day === 7) {
       return [...new Set(category.map(card => card.group))].map(group => {
@@ -494,7 +493,7 @@ function renderDialog() {
   DIALOG.innerHTML = `<div class="study-inner"><div class="study-top"><div><h2 id="study-title">${MODE_NAMES[mode]}</h2><p>第 ${day} 天 · ${card ? `${index + 1} / ${deck.length}` : '本组已完成'}</p></div><button class="btn" data-action="close-study">关闭</button></div>
     <progress class="meter" aria-label="本组进度" value="${index}" max="${deck.length}"></progress>
     ${card ? `<section class="flashcard"><p class="meta">${KINDS[card.kind]}${card.group ? ` · ${esc(card.group)}` : ''}</p><h3>${esc(card.prompt)}</h3></section>
-      ${revealed ? `<div class="answer-box"><strong>参考答案</strong><p>${esc(card.answer)}</p>${card.note ? `<p class="meta">${esc(card.note)}</p>` : ''}${attempt ? `<p class="meta">你的作答 ${esc(attempt)}</p>` : ''}</div>
+      ${revealed ? `<div class="answer-box">${answerComparison(card.answer, attempt)}${card.note ? `<p class="meta">${esc(card.note)}</p>` : ''}</div>
       <div class="grade-row">${Object.entries(MARKS).map(([grade, label]) => `<button class="btn ${grade === 'good' ? 'primary' : grade === 'wrong' ? 'warn' : ''}" data-action="grade" data-grade="${grade}">${label}</button>`).join('')}</div>` : `
       ${mode === 'quiz' ? `<label class="form-label">你的作答<textarea id="attempt" maxlength="1600" placeholder="${card.kind === 'word' ? '先写出中文意思' : '先写出你记得的英文'}"></textarea></label><p class="meta" id="attempt-help" role="alert" hidden>先写出你记得的内容，也可以点「想不起来」。</p>` : `<p class="muted">${card.kind === 'word' ? '先回想中文意思，再翻开卡片。' : '先回想英文，再翻开卡片。'}</p>`}
       <div class="btn-group"><button class="btn primary" data-action="reveal">${mode === 'quiz' ? '对照答案' : '翻开卡片'}</button>${mode === 'quiz' ? '<button class="btn" data-action="reveal-empty">想不起来</button>' : ''}</div>`}` :
@@ -590,7 +589,7 @@ function cleanBackup(payload) {
     for (const key of ['courseTime', 'exerciseTime']) if (typeof item[key] === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$|^$/.test(item[key])) result[key] = item[key];
     for (const [key, limit] of [['checkpoint', 160], ['exerciseNote', 2500]]) if (typeof item[key] === 'string') result[key] = item[key].slice(0, limit);
     const quiz = item.quiz;
-    if (Array.isArray(quiz?.ids) && quiz.ids.length && quiz.ids.length <= 26 &&
+    if (Array.isArray(quiz?.ids) && quiz.ids.length && quiz.ids.length <= quizSize(7) &&
       new Set(quiz.ids).size === quiz.ids.length && quiz.ids.every(id => BY_ID.has(id)) &&
       integer(quiz.index, 0, quiz.ids.length) && integer(quiz.good, 0, quiz.index)) {
       result.quiz = { ids: quiz.ids, index: quiz.index, good: quiz.good };
