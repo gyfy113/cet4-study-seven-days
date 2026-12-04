@@ -1,6 +1,6 @@
 'use strict';
 
-const DICTIONARY_VERSION = 'reread-1';
+const DICTIONARY_VERSION = 'shortcut-1';
 const SOURCE_SYLLABUS = 'https://cet.neea.edu.cn/res/Home/1704/55b02330ac17274664f06d9d3db8249d.pdf#page=20';
 const dictionaryShards = new Map();
 let lookup = null;

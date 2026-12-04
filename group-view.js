@@ -125,7 +125,7 @@ function renderPracticeRound(engine, active, label, names, { finish, studyCards,
       <form id="group-answer-form" class="group-answer-form">
         <h3 id="group-question">${esc(prompt)}</h3>
         <textarea class="field" aria-labelledby="group-question" id="group-answer" name="answer" maxlength="350" rows="2" required></textarea>
-        <div class="btn-group"><button class="btn primary" type="submit">提交答案</button><button class="btn" type="button" data-action="group-skip">跳过</button></div>
+        <div class="btn-group"><button class="btn primary" type="submit" aria-keyshortcuts="Control+Enter" title="快捷键 Ctrl+Enter">提交答案</button><button class="btn" type="button" data-action="group-skip">跳过</button></div>
       </form>
     </section>`;
   }

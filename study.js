@@ -397,7 +397,7 @@ function settingsView() {
       <p id="import-feedback" class="meta" role="status" hidden>正在读取进度文件…</p>
     </div></section>
     <section class="panel"><h2>离线使用</h2><p id="offline-status">${offlineText}</p>
-      ${location.protocol === 'file:' ? '' : '<div class="btn-group"><a class="btn" href="offline.html?v=reread-1" download="四级冲刺学习站-离线版.html">下载离线版</a></div>'}
+      ${location.protocol === 'file:' ? '' : '<div class="btn-group"><a class="btn" href="offline.html?v=shortcut-1" download="四级冲刺学习站-离线版.html">下载离线版</a></div>'}
     </section></div>`;
 }
 
@@ -496,7 +496,7 @@ function renderDialog() {
       ${revealed ? `<div class="answer-box">${answerComparison(card.answer, attempt)}${card.note ? `<p class="meta">${esc(card.note)}</p>` : ''}</div>
       <div class="grade-row">${Object.entries(MARKS).map(([grade, label]) => `<button class="btn ${grade === 'good' ? 'primary' : grade === 'wrong' ? 'warn' : ''}" data-action="grade" data-grade="${grade}">${label}</button>`).join('')}</div>` : `
       ${mode === 'quiz' ? `<label class="form-label">你的作答<textarea id="attempt" maxlength="1600" placeholder="${card.kind === 'word' ? '先写出中文意思' : '先写出你记得的英文'}"></textarea></label><p class="meta" id="attempt-help" role="alert" hidden>先写出你记得的内容，也可以点「想不起来」。</p>` : `<p class="muted">${card.kind === 'word' ? '先回想中文意思，再翻开卡片。' : '先回想英文，再翻开卡片。'}</p>`}
-      <div class="btn-group"><button class="btn primary" data-action="reveal">${mode === 'quiz' ? '对照答案' : '翻开卡片'}</button>${mode === 'quiz' ? '<button class="btn" data-action="reveal-empty">想不起来</button>' : ''}</div>`}` :
+      <div class="btn-group"><button class="btn primary" data-action="reveal" ${mode === 'quiz' ? 'aria-keyshortcuts="Control+Enter" title="快捷键 Ctrl+Enter"' : ''}>${mode === 'quiz' ? '对照答案' : '翻开卡片'}</button>${mode === 'quiz' ? '<button class="btn" data-action="reveal-empty">想不起来</button>' : ''}</div>`}` :
       `<section class="flashcard"><h3>完成 ${deck.length} 张</h3><p>记得 ${good} 张，模糊或忘了的卡片已纳入复习。</p></section><button class="btn primary" data-action="close-study">返回学习站</button>`}
     </div>`;
 }
@@ -656,6 +656,17 @@ APP.addEventListener('submit', event => {
   state.settings = next;
   save();
   openPlan();
+});
+
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.key !== 'Enter' || !event.ctrlKey || event.altKey || event.shiftKey ||
+      event.metaKey || event.isComposing) return;
+  const input = event.target;
+  if (!(input instanceof HTMLTextAreaElement) || !input.matches('#group-answer, #attempt')) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  if (input.id === 'group-answer') input.form.requestSubmit();
+  else reveal(false);
 });
 
 document.addEventListener('click', event => {
